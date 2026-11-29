@@ -23,7 +23,7 @@ git push origin v1.0.0
 2. Skapa ett nytt ärende med titeln: `Kluddra — Private local-first notes & shopping list`
 3. Fyll i följande uppgifter:
    - **App ID:** `app.kluddra.android`
-   - **Source code:** `https://github.com/fragge1337/kluddra`
+   - **Source code:** `https://github.com/fraggelabs/kluddra`
    - **License:** `Apache-2.0`
    - **Category:** `Writing`
    - **Summary:** `Private notes & shopping lists. Local-first, fast, optional own-cloud sync.`
@@ -36,15 +36,15 @@ Forka https://gitlab.com/fdroid/fdroiddata, skapa filen `metadata/app.kluddra.an
 Categories:
   - Writing
 License: Apache-2.0
-AuthorName: fragge1337
-SourceCode: https://github.com/fragge1337/kluddra
-IssueTracker: https://github.com/fragge1337/kluddra/issues
-Changelog: https://github.com/fragge1337/kluddra/releases
+AuthorName: fraggelabs
+SourceCode: https://github.com/fraggelabs/kluddra
+IssueTracker: https://github.com/fraggelabs/kluddra/issues
+Changelog: https://github.com/fraggelabs/kluddra/releases
 
 AutoName: Kluddra
 
 RepoType: git
-Repo: https://github.com/fragge1337/kluddra.git
+Repo: https://github.com/fraggelabs/kluddra.git
 
 Builds:
   - versionName: 1.0.0
@@ -66,7 +66,7 @@ CurrentVersionCode: 1
 
 Medan officiella F-Droid granskar första bygget (oftast 1–3 veckor) kan du redan idag låta användare installera Kluddra via:
 - **GitHub Releases + Obtainium:** Ladda upp den signerade APK:n (`android/app/build/outputs/apk/release/app-release.apk`, t.ex. omdöpt till `kluddra-v1.0.0.apk`) under **GitHub → Releases → Draft a new release → tag `v1.0.0`**.
-- **IzzyOnDroid** (populärt F-Droid-kompatibelt repo): Öppna ett ärende på https://gitlab.com/IzzyOnDroid/repo/-/issues/new och länka till din GitHub Release (`https://github.com/fragge1337/kluddra/releases`). IzzyOnDroid använder din signerade APK + Fastlane-metadatan direkt och godkänner oftast inom 1–3 dagar.
+- **IzzyOnDroid** (populärt F-Droid-kompatibelt repo): Öppna ett ärende på https://gitlab.com/IzzyOnDroid/repo/-/issues/new och länka till din GitHub Release (`https://github.com/fraggelabs/kluddra/releases`). IzzyOnDroid använder din signerade APK + Fastlane-metadatan direkt och godkänner oftast inom 1–3 dagar.
 
 ---
 

@@ -7,7 +7,7 @@ Kluddra Server kräver varken extern databas eller Redis – allt körs i en end
 ```bash
 mkdir -p ~/kluddra/data
 sudo chown -R 65532:65532 ~/kluddra/data
-curl -o ~/kluddra/docker-compose.yml https://raw.githubusercontent.com/fragge1337/kluddra/main/deploy/docker-compose.yml
+curl -o ~/kluddra/docker-compose.yml https://raw.githubusercontent.com/fraggelabs/kluddra/main/deploy/docker-compose.yml
 cd ~/kluddra
 docker compose up -d
 docker compose logs kluddra

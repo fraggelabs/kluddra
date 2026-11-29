@@ -33,7 +33,7 @@ Kluddra does not collect any personal information from anyone, including childre
 
 ## 7. Open Source & Contact
 Kluddra is licensed under the Apache License 2.0. You can inspect the complete source code or report privacy questions via GitHub Issues:
-- Repository: https://github.com/fragge1337/kluddra
+- Repository: https://github.com/fraggelabs/kluddra
 
 ---
 
@@ -48,4 +48,4 @@ Kluddra (*"Din data. Din enhet. Ditt eget moln."*) är en öppen källkods-app f
 - **Valfri egen server:** Om du ansluter din egen självhostade Kluddra-server skickas data enbart direkt mellan din enhet och den serveradress du själv anger (via krypterad HTTPS över internet). Inloggningsuppgifter på enheten skyddas med Android Keystore (AES-256-GCM).
 - **Minimala behörigheter:** Endast `INTERNET` och `ACCESS_NETWORK_STATE` för valfri synkronisering. Ingen åtkomst till kamera, mikrofon, plats, kontakter eller reklam-ID.
 - **Export & radering:** Du kan när som helst exportera all din data som JSON eller Markdown-ZIP i Inställningar, eller radera all lokal data genom att logga ut eller avinstallera appen.
-- **Källkod & kontakt:** https://github.com/fragge1337/kluddra
+- **Källkod & kontakt:** https://github.com/fraggelabs/kluddra

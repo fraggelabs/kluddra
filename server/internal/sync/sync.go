@@ -10,10 +10,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/fragge1337/kluddra/server/internal/config"
-	"github.com/fragge1337/kluddra/server/internal/db"
-	"github.com/fragge1337/kluddra/server/internal/id"
-	"github.com/fragge1337/kluddra/server/internal/model"
+	"github.com/fraggelabs/kluddra/server/internal/config"
+	"github.com/fraggelabs/kluddra/server/internal/db"
+	"github.com/fraggelabs/kluddra/server/internal/id"
+	"github.com/fraggelabs/kluddra/server/internal/model"
 )
 
 var (

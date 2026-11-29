@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/fragge1337/kluddra/server/internal/config"
-	"github.com/fragge1337/kluddra/server/internal/model"
+	"github.com/fraggelabs/kluddra/server/internal/config"
+	"github.com/fraggelabs/kluddra/server/internal/model"
 )
 
 // BuildJSON serializes the user's complete notes and shopping list into an open JSON bundle.

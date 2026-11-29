@@ -100,7 +100,7 @@ Första versionen av Kluddra!
 | :--- | :--- |
 | **App category** | `Productivity` (`Produktivitet`) |
 | **Free / Paid** | `Free` (`Gratis`), innehåller **inga** annonser (`No, my app does not contain ads`) |
-| **Privacy policy URL** | `https://github.com/fragge1337/kluddra/blob/main/docs/privacy-policy.md` *(eller via GitHub Pages)* |
+| **Privacy policy URL** | `https://github.com/fraggelabs/kluddra/blob/main/docs/privacy-policy.md` *(eller via GitHub Pages)* |
 | **App access** | `All functionality is available without special access` *(granskare trycker bara "Start using locally" – inget testkonto behövs!)* |
 | **Data safety — Collects or shares user data?** | **No** *(ingen data samlas in av utvecklaren; eventuell synk sker enbart till användarens egen server)* |
 | **Advertising ID** | **No** |

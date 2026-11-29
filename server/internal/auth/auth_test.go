@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fragge1337/kluddra/server/internal/auth"
-	"github.com/fragge1337/kluddra/server/internal/config"
-	"github.com/fragge1337/kluddra/server/internal/db"
+	"github.com/fraggelabs/kluddra/server/internal/auth"
+	"github.com/fraggelabs/kluddra/server/internal/config"
+	"github.com/fraggelabs/kluddra/server/internal/db"
 )
 
 func testConfig(dir string) config.Config {

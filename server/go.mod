@@ -1,4 +1,4 @@
-module github.com/fragge1337/kluddra/server
+module github.com/fraggelabs/kluddra/server
 
 go 1.26.0
 

@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fragge1337/kluddra/server/internal/auth"
-	"github.com/fragge1337/kluddra/server/internal/config"
-	"github.com/fragge1337/kluddra/server/internal/db"
-	"github.com/fragge1337/kluddra/server/internal/export"
-	"github.com/fragge1337/kluddra/server/internal/id"
-	"github.com/fragge1337/kluddra/server/internal/model"
-	kluddrasync "github.com/fragge1337/kluddra/server/internal/sync"
+	"github.com/fraggelabs/kluddra/server/internal/auth"
+	"github.com/fraggelabs/kluddra/server/internal/config"
+	"github.com/fraggelabs/kluddra/server/internal/db"
+	"github.com/fraggelabs/kluddra/server/internal/export"
+	"github.com/fraggelabs/kluddra/server/internal/id"
+	"github.com/fraggelabs/kluddra/server/internal/model"
+	kluddrasync "github.com/fraggelabs/kluddra/server/internal/sync"
 )
 
 type claimsCtxKey struct{}

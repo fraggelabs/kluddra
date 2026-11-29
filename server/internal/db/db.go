@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fragge1337/kluddra/server/internal/id"
+	"github.com/fraggelabs/kluddra/server/internal/id"
 	_ "modernc.org/sqlite"
 )
 

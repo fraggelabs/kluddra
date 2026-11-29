@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fragge1337/kluddra/server/internal/api"
-	"github.com/fragge1337/kluddra/server/internal/auth"
-	"github.com/fragge1337/kluddra/server/internal/config"
-	"github.com/fragge1337/kluddra/server/internal/db"
-	"github.com/fragge1337/kluddra/server/internal/model"
-	kluddrasync "github.com/fragge1337/kluddra/server/internal/sync"
+	"github.com/fraggelabs/kluddra/server/internal/api"
+	"github.com/fraggelabs/kluddra/server/internal/auth"
+	"github.com/fraggelabs/kluddra/server/internal/config"
+	"github.com/fraggelabs/kluddra/server/internal/db"
+	"github.com/fraggelabs/kluddra/server/internal/model"
+	kluddrasync "github.com/fraggelabs/kluddra/server/internal/sync"
 )
 
 func TestEndToEndAPIUserIsolationExportAndHotBackup(t *testing.T) {
