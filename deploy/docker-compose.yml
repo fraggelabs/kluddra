@@ -4,7 +4,7 @@ services:
     container_name: kluddra
     # Optional - run as a dedicated host/DSM user (UID:GID) so bind-mounted ./data matches
     # your NAS permissions. If omitted, Kluddra safely defaults to nonroot (65532:65532), never root.
-    # user: "1032:100"
+    #user: "1000:1000"  # Replace with your own UID:GID (run: id <username>)
     restart: unless-stopped
     # Bind to localhost on host port 8420 (remapped to container port 8080) so Kluddra is
     # only reachable through your reverse proxy (Synology Reverse Proxy, Caddy, Nginx, Traefik)
