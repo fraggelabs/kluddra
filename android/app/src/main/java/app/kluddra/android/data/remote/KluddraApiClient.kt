@@ -1,12 +1,14 @@
 package app.kluddra.android.data.remote
 
 import android.os.Build
+import app.kluddra.android.data.prefs.AuthCredentials
 import app.kluddra.android.data.prefs.KluddraPreferences
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -22,6 +24,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 class ApiException(
@@ -126,15 +129,47 @@ class KluddraApiClient(
 
     suspend fun logout() {
         val creds = preferences.getCredentials() ?: return
+        logout(creds)
+    }
+
+    /**
+     * Best-effort server-side session revocation using an already snapshotted [AuthCredentials].
+     * Never reads or writes [preferences] so it is safe to run asynchronously after local logout
+     * (even if the user immediately signs in to another server).
+     */
+    suspend fun logout(creds: AuthCredentials) {
         val validUrl = runCatching { requireAllowedUrl(creds.serverUrl, creds.allowLocalHttp) }.getOrNull() ?: return
-        runCatching {
-            val resp = client.post("$validUrl/api/v1/auth/logout") {
-                header(HttpHeaders.Authorization, "Bearer ${creds.accessToken}")
-            }
-            if (resp.status == HttpStatusCode.Unauthorized) {
-                val freshAccess = refreshAccessToken(validUrl)
-                client.post("$validUrl/api/v1/auth/logout") {
-                    header(HttpHeaders.Authorization, "Bearer $freshAccess")
+        withTimeoutOrNull(3_500L) {
+            runCatching {
+                val resp = client.post("$validUrl/api/v1/auth/logout") {
+                    timeout {
+                        connectTimeoutMillis = 2_500
+                        requestTimeoutMillis = 3_000
+                        socketTimeoutMillis = 3_000
+                    }
+                    header(HttpHeaders.Authorization, "Bearer ${creds.accessToken}")
+                }
+                if (resp.status == HttpStatusCode.Unauthorized && creds.refreshToken.isNotBlank()) {
+                    val refreshResp = client.post("$validUrl/api/v1/auth/refresh") {
+                        timeout {
+                            connectTimeoutMillis = 2_500
+                            requestTimeoutMillis = 3_000
+                            socketTimeoutMillis = 3_000
+                        }
+                        contentType(ContentType.Application.Json)
+                        setBody(RefreshRequestDto(creds.refreshToken, deviceName()))
+                    }
+                    if (refreshResp.status.value in 200..299) {
+                        val refreshed: AuthTokensResponseDto = refreshResp.body()
+                        client.post("$validUrl/api/v1/auth/logout") {
+                            timeout {
+                                connectTimeoutMillis = 2_500
+                                requestTimeoutMillis = 3_000
+                                socketTimeoutMillis = 3_000
+                            }
+                            header(HttpHeaders.Authorization, "Bearer ${refreshed.accessToken}")
+                        }
+                    }
                 }
             }
         }

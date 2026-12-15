@@ -8,6 +8,10 @@ import app.kluddra.android.data.remote.ServerInfoDto
 import app.kluddra.android.data.remote.SessionInfoDto
 import app.kluddra.android.sync.SyncEngine
 import app.kluddra.android.sync.SyncScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class AuthRepository(
     private val api: KluddraApiClient,
@@ -18,6 +22,7 @@ class AuthRepository(
     private val noteRepository: NoteRepository,
     private val shoppingRepository: ShoppingRepository
 ) {
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     suspend fun startLocalOnly() {
         syncScheduler.cancelAll()
         syncEngine.resetStatus()
@@ -77,10 +82,9 @@ class AuthRepository(
     suspend fun revokeOtherSessions(): Int = api.revokeOtherSessions()
 
     suspend fun signOut(keepLocalCopy: Boolean = false) {
-        api.logout()
+        val previousCreds = preferences.getCredentials()
         syncScheduler.cancelAll()
         syncEngine.resetStatus()
-        preferences.clearSession(keepLocalMode = keepLocalCopy)
         if (keepLocalCopy) {
             db.withTransaction {
                 db.syncDao().clearOutbox()
@@ -94,6 +98,15 @@ class AuthRepository(
                 db.shoppingDao().clearAll()
                 db.syncDao().clearOutbox()
                 db.syncDao().clearMetadata()
+            }
+        }
+        preferences.clearSession(keepLocalMode = keepLocalCopy)
+
+        // Revoke the old server session asynchronously (best-effort) so offline or unreachable
+        // servers never block local sign-out or leave the user staring at Settings.
+        if (previousCreds != null) {
+            backgroundScope.launch {
+                api.logout(previousCreds)
             }
         }
     }

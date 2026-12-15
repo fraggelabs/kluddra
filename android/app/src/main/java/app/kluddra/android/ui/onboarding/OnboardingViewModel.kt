@@ -78,7 +78,13 @@ class OnboardingViewModel(
     }
 
     fun onSetupCodeChange(value: String) {
-        _uiState.update { it.copy(setupCode = value, errorCode = null, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                setupCode = SetupCodeFormatter.format(value),
+                errorCode = null,
+                errorMessage = null
+            )
+        }
     }
 
     fun onUsernameChange(value: String) {

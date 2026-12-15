@@ -130,8 +130,6 @@ import app.kluddra.android.ui.components.NoteCard
 import app.kluddra.android.ui.components.collapsibleTopBar
 import app.kluddra.android.ui.components.kluddraCardShadow
 import app.kluddra.android.ui.components.kluddraRaisedBorder
-import app.kluddra.android.ui.components.kluddraRecessedBorder
-import app.kluddra.android.ui.components.kluddraRecessedInnerShadow
 import app.kluddra.android.ui.components.rememberCollapsibleTopBarState
 import app.kluddra.android.ui.theme.LocalKluddraDarkTheme
 import app.kluddra.android.ui.theme.LocalKluddraElevation
@@ -748,23 +746,27 @@ private fun PinnedNotesContainer(
     onNoteLongClick: (NoteEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val darkTheme = LocalKluddraDarkTheme.current
     val elev = LocalKluddraElevation.current
     val trayShape = RoundedCornerShape(30.dp)
 
     Surface(
-        color = elev.recessedWell,
+        color = elev.pinnedContainer,
         shape = trayShape,
-        border = kluddraRecessedBorder(),
+        border = BorderStroke(1.dp, elev.pinnedBorder),
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 4.dp)
-            .kluddraRecessedInnerShadow(trayShape)
+            .kluddraCardShadow(
+                elevation = if (darkTheme) 8.dp else 4.dp,
+                shape = trayShape
+            )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(11.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(

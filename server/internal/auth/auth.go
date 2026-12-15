@@ -83,9 +83,10 @@ type Service struct {
 	jwtSecret []byte
 	argonSem  chan struct{}
 
-	setupMu       sync.Mutex
-	setupCode     string
-	setupFailures int
+	setupMu            sync.Mutex
+	setupCode          string
+	setupCodeGenerated bool
+	setupFailures      int
 }
 
 // NewService initializes authentication, loading or generating the persistent JWT signing key.
@@ -118,6 +119,7 @@ func NewService(ctx context.Context, store *db.Store, cfg config.Config) (*Servi
 				return nil, err
 			}
 			svc.setupCode = code
+			svc.setupCodeGenerated = true
 		}
 	}
 
@@ -152,7 +154,13 @@ func (s *Service) CompleteSetup(ctx context.Context, setupCode, username, passwo
 		return model.AuthTokensResponse{}, ErrSetupNotAllowed
 	}
 
-	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(setupCode)), []byte(s.setupCode)) != 1 {
+	providedCode := strings.TrimSpace(setupCode)
+	expectedCode := s.setupCode
+	if s.setupCodeGenerated {
+		providedCode = normalizeGeneratedSetupCode(providedCode)
+		expectedCode = normalizeGeneratedSetupCode(expectedCode)
+	}
+	if subtle.ConstantTimeCompare([]byte(providedCode), []byte(expectedCode)) != 1 {
 		s.setupFailures++
 		if s.setupFailures >= maxSetupFailures {
 			s.setupCode = ""
@@ -854,6 +862,18 @@ func generateSetupCode() (string, error) {
 	}
 	// 60 bits of entropy (32^12) -> unguessable even without rate limiting.
 	return fmt.Sprintf("KLUD-%s-%s-%s", string(chars[:4]), string(chars[4:8]), string(chars[8:12])), nil
+}
+
+func normalizeGeneratedSetupCode(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range strings.ToUpper(strings.TrimSpace(raw)) {
+		if r == '-' || r == ' ' || r == '\t' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func validateCredentials(username, password string) error {

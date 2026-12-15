@@ -132,8 +132,6 @@ import app.kluddra.android.ui.components.KluddraPullToRefreshBox
 import app.kluddra.android.ui.components.collapsibleTopBar
 import app.kluddra.android.ui.components.kluddraCardShadow
 import app.kluddra.android.ui.components.kluddraRaisedBorder
-import app.kluddra.android.ui.components.kluddraRecessedBorder
-import app.kluddra.android.ui.components.kluddraRecessedInnerShadow
 import app.kluddra.android.ui.components.rememberCollapsibleTopBarState
 import app.kluddra.android.ui.theme.LocalKluddraDarkTheme
 import app.kluddra.android.ui.theme.LocalKluddraElevation
@@ -717,24 +715,23 @@ private fun InlineAddShoppingItemRow(
         targetValue = when {
             isFocused && darkTheme -> MaterialTheme.colorScheme.surfaceContainerHigh
             isFocused -> MaterialTheme.colorScheme.surfaceContainerLowest
-            else -> elev.recessedWell
+            else -> elev.inlineAddContainer
         },
         animationSpec = tween(160),
         label = "inline_add_bg"
     )
 
-    val rowSurfaceModifier = if (isFocused) {
-        Modifier
-            .fillMaxWidth()
-            .kluddraCardShadow(
-                elevation = if (darkTheme) 9.dp else 6.dp,
-                shape = ShoppingRowShape
-            )
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .kluddraRecessedInnerShadow(ShoppingRowShape)
-    }
+    val rowSurfaceModifier = Modifier
+        .fillMaxWidth()
+        .kluddraCardShadow(
+            elevation = when {
+                isFocused && darkTheme -> 9.dp
+                isFocused -> 6.dp
+                darkTheme -> 5.dp
+                else -> 3.dp
+            },
+            shape = ShoppingRowShape
+        )
 
     Box(
         modifier = modifier
@@ -748,7 +745,10 @@ private fun InlineAddShoppingItemRow(
             border = if (isFocused) {
                 BorderStroke(1.75.dp, MaterialTheme.colorScheme.primary)
             } else {
-                kluddraRecessedBorder()
+                BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = if (darkTheme) 0.34f else 0.24f)
+                )
             },
             shadowElevation = 0.dp,
             modifier = rowSurfaceModifier
@@ -772,16 +772,24 @@ private fun InlineAddShoppingItemRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.size(44.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.shopping_add_button),
-                        tint = if (isFocused) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                        },
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(
+                                MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = if (isFocused) 0.95f else if (darkTheme) 0.65f else 0.72f
+                                )
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.shopping_add_button),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 Box(

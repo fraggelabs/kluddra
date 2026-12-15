@@ -20,14 +20,14 @@ data class KluddraSemanticColors(
 )
 
 /**
- * Deliberate 5-layer depth tokens (Z-1 recessed wells -> Z0 canvas -> Z+1 cards ->
+ * Deliberate elevated depth tokens (Z0 canvas -> Z+0.5 framed groups/inputs -> Z+1 cards ->
  * Z+2 anchored chrome -> Z+3 floating tools/FAB) tuned separately for Light Mode and
  * the dimmed slate Dark Mode (#23242B) so physical layering reads clearly without harshness.
  */
 data class KluddraElevationColors(
-    val recessedWell: Color,
-    val recessedInnerShadow: Color,
-    val recessedBottomCatch: Color,
+    val pinnedContainer: Color,
+    val pinnedBorder: Color,
+    val inlineAddContainer: Color,
     val cardAmbientShadow: Color,
     val cardSpotShadow: Color,
     val cardTopHighlight: Color,
@@ -39,9 +39,9 @@ data class KluddraElevationColors(
 )
 
 val KluddraLightElevationColors = KluddraElevationColors(
-    recessedWell = Color(0xFFE2DCEB),
-    recessedInnerShadow = Color(0xFF281D40).copy(alpha = 0.09f),
-    recessedBottomCatch = Color.White.copy(alpha = 0.72f),
+    pinnedContainer = Color(0xFFF7F5FC),
+    pinnedBorder = Color(0xFF282238).copy(alpha = 0.11f),
+    inlineAddContainer = Color(0xFFFAF8FE),
     cardAmbientShadow = Color(0xFF2B2044).copy(alpha = 0.22f),
     cardSpotShadow = Color(0xFF22183A).copy(alpha = 0.34f),
     cardTopHighlight = Color.White.copy(alpha = 0.88f),
@@ -53,9 +53,9 @@ val KluddraLightElevationColors = KluddraElevationColors(
 )
 
 val KluddraDarkElevationColors = KluddraElevationColors(
-    recessedWell = Color(0xFF1B1C22),
-    recessedInnerShadow = Color.Black.copy(alpha = 0.34f),
-    recessedBottomCatch = Color.White.copy(alpha = 0.07f),
+    pinnedContainer = Color(0xFF2B2D36),
+    pinnedBorder = Color.White.copy(alpha = 0.09f),
+    inlineAddContainer = Color(0xFF2E303A),
     cardAmbientShadow = Color.Black.copy(alpha = 0.62f),
     cardSpotShadow = Color.Black.copy(alpha = 0.85f),
     cardTopHighlight = Color.White.copy(alpha = 0.13f),

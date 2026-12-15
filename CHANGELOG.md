@@ -10,12 +10,14 @@ Fixes collected under **[Unreleased] (v1.0.1)** live on `main` and are released 
 - **Setup code auto-formatting:** The first-time setup code field now shows `KLUD-XXXX-XXXX-XXXX` placeholder, enables uppercase keyboard without autocorrect, and automatically formats typed or pasted `KLUD...` codes to uppercase with hyphens every 4 characters (`KLUD-XXXX-XXXX-XXXX`) while preserving cursor position (and leaving custom `KLUDDRA_ADMIN_SETUP_TOKEN` values untouched).
 - **Subtle Light-theme note card borders:** Added a crisp `1 dp` subtle neutral-gray hairline around note cards in Light theme (especially on Lavender, Neutral white, and Sand cards that sit close to the `#ECE8F3` / `#E2DCEB` canvas) so every card edge reads cleanly at a glance.
 - **New Fraggelabs "Open Frame" brand icon (Orange & Obsidian Black):** Replaced Android adaptive & legacy launcher icons (`mdpi`–`xxxhdpi`), `512×512` store icon, and `1024×500` Feature Graphic with the new minimalist abstract Orange & Black Open Frame icon system, plus added reusable SVG masters (`docs/brand/kluddra-icon.svg`, `docs/brand/fraggelabs-icon-template.svg`) and a complete iOS/Android PWA icon pack (`docs/brand/pwa-icons/`).
+- **Elevated framing for Pinned notes & Shopping add input:** Replaced the sunken/recessed well styling on `PinnedNotesContainer` and `InlineAddShoppingItemRow` with softly elevated framed cards (`#F7F5FC` / `#2B2D36` and `#FAF8FE` / `#2E303A`) with subtle outward drop shadows and a tonal circular `+` badge on the shopping add row.
 
 ### Server
 - **Forgiving generated setup code matching:** Auto-generated `KLUD-XXXX-XXXX-XXXX` one-time setup codes now accept both lowercase and omitted hyphens/spaces (still constant-time compared and 5-attempt lockout protected), while custom `KLUDDRA_ADMIN_SETUP_TOKEN` values remain strictly case-sensitive.
 
 ### Deploy & Docs
 - Clarified optional `user:` UID:GID placeholder and YAML column alignment in `deploy/docker-compose.yml`.
+- Added automated `.github/workflows/android-release.yml` workflow to build, verify, and publish a signed `kluddra-vX.Y.Z.apk` (+ `.sha256`) to GitHub Releases on every `v*.*.*` tag.
 - Redesigned `README.md` in English with a custom 4×-supersampled Orange & Obsidian Open Frame hero banner (`docs/brand/readme-hero.png`), live CI/GHCR badges, 6-screenshot phone & tablet gallery, Mermaid architecture diagram, and full documentation index.
 
 ---

@@ -48,9 +48,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -257,12 +260,34 @@ fun OnboardingScreen(
                         )
 
                         if (isSetup) {
+                            var setupCodeField by remember {
+                                mutableStateOf(TextFieldValue(state.setupCode, TextRange(state.setupCode.length)))
+                            }
+                            if (setupCodeField.text != state.setupCode) {
+                                setupCodeField = TextFieldValue(state.setupCode, TextRange(state.setupCode.length))
+                            }
                             OutlinedTextField(
-                                value = state.setupCode,
-                                onValueChange = onSetupCodeChange,
+                                value = setupCodeField,
+                                onValueChange = { incoming ->
+                                    val formatted = SetupCodeFormatter.formatWithCursor(
+                                        raw = incoming.text,
+                                        cursor = incoming.selection.end
+                                    )
+                                    setupCodeField = incoming.copy(
+                                        text = formatted.text,
+                                        selection = TextRange(formatted.cursor)
+                                    )
+                                    onSetupCodeChange(formatted.text)
+                                },
                                 label = { Text(stringResource(R.string.setup_code_label)) },
+                                placeholder = { Text("KLUD-XXXX-XXXX-XXXX") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(18.dp),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    autoCorrectEnabled = false,
+                                    imeAction = ImeAction.Next
+                                ),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

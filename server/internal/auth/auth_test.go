@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,5 +99,53 @@ func TestSetupLoginRefreshAndReuseDetection(t *testing.T) {
 	sessions, err := svc.ListSessions(ctx, fresh.User.ID, fresh.SessionID)
 	if err != nil || len(sessions) != 1 || !sessions[0].Current {
 		t.Fatalf("unexpected sessions: %+v err=%v", sessions, err)
+	}
+}
+
+func TestGeneratedSetupCodeAcceptsLowercaseAndNoHyphens(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := testConfig(dir)
+
+	store, err := db.Open(ctx, dir, nil)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer store.CheckpointAndClose()
+
+	svc, err := auth.NewService(ctx, store, cfg)
+	if err != nil {
+		t.Fatalf("new auth service: %v", err)
+	}
+
+	raw := svc.SetupCode()
+	forgiving := strings.ToLower(strings.ReplaceAll(raw, "-", ""))
+	if _, err := svc.CompleteSetup(ctx, forgiving, "alice", "supersecret123", "Galaxy S25"); err != nil {
+		t.Fatalf("expected generated setup code without hyphens/uppercase to succeed, got %v", err)
+	}
+}
+
+func TestCustomAdminSetupTokenRemainsCaseSensitive(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := testConfig(dir)
+	cfg.AdminSetupToken = "MyCustom-SecretToken-99"
+
+	store, err := db.Open(ctx, dir, nil)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer store.CheckpointAndClose()
+
+	svc, err := auth.NewService(ctx, store, cfg)
+	if err != nil {
+		t.Fatalf("new auth service: %v", err)
+	}
+
+	if _, err := svc.CompleteSetup(ctx, "mycustomsecrettoken99", "alice", "supersecret123", "Galaxy S25"); !errors.Is(err, auth.ErrInvalidSetupCode) {
+		t.Fatalf("expected ErrInvalidSetupCode for mismatched custom token, got %v", err)
+	}
+	if _, err := svc.CompleteSetup(ctx, cfg.AdminSetupToken, "alice", "supersecret123", "Galaxy S25"); err != nil {
+		t.Fatalf("expected exact custom token to succeed, got %v", err)
 	}
 }

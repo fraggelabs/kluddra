@@ -237,49 +237,6 @@ fun kluddraRaisedBorder(
     }
 }
 
-/**
- * Inverted bevel border for recessed Z-1 wells (Pinned tray, resting inline add row):
- * darker upper rim where light is blocked + soft lower edge catching ambient light.
- */
-@Composable
-fun kluddraRecessedBorder(): BorderStroke {
-    val darkTheme = LocalKluddraDarkTheme.current
-    val elev = LocalKluddraElevation.current
-    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-    return remember(darkTheme, elev, outlineVariant) {
-        BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                0f to elev.recessedInnerShadow.copy(alpha = if (darkTheme) 0.55f else 0.24f),
-                0.35f to outlineVariant.copy(alpha = if (darkTheme) 0.32f else 0.45f),
-                1f to elev.recessedBottomCatch
-            )
-        )
-    }
-}
-
-/**
- * Soft inner top-shadow lip inside recessed Z-1 trays so cards inside visibly sit above them.
- */
-@Composable
-fun Modifier.kluddraRecessedInnerShadow(shape: Shape): Modifier {
-    val elev = LocalKluddraElevation.current
-    return this
-        .clip(shape)
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to elev.recessedInnerShadow,
-                    1f to Color.Transparent,
-                    startY = 0f,
-                    endY = 9.dp.toPx()
-                ),
-                size = Size(size.width, 9.dp.toPx())
-            )
-        }
-}
-
 private class MorphPolygonShape(
     private val morph: Morph,
     private val progress: Float,
@@ -904,6 +861,33 @@ fun CircularHeaderButton(
     }
 }
 
+/**
+ * Crisp card border for [NoteCard]:
+ * - In Light Mode, draws a subtle uniform neutral-gray hairline (inspired by Google Keep) all the
+ *   way around every edge so pale colors that sit close to the `#ECE8F3` / `#E2DCEB` canvas
+ *   (Lavender, Neutral white, Sand) stay clearly delineated without looking boxy.
+ * - In Dark Mode, preserves the tactile vertical bevel highlight against the dimmed `#23242B` canvas.
+ */
+@Composable
+private fun kluddraNoteCardBorder(
+    palette: NoteColor
+): BorderStroke {
+    val darkTheme = LocalKluddraDarkTheme.current
+    if (darkTheme) {
+        return kluddraRaisedBorder(isColoredSurface = palette != NoteColor.NEUTRAL)
+    }
+    val blendsWithLightCanvas = palette == NoteColor.LAVENDER ||
+        palette == NoteColor.NEUTRAL ||
+        palette == NoteColor.SAND
+    val alpha = if (blendsWithLightCanvas) 0.16f else 0.10f
+    return remember(alpha) {
+        BorderStroke(
+            width = 1.dp,
+            color = Color(0xFF282238).copy(alpha = alpha)
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteCard(
@@ -938,11 +922,7 @@ fun NoteCard(
         label = "note_card_selection_ring"
     )
     val ringColor = MaterialTheme.colorScheme.primary
-    val border = if (palette == NoteColor.NEUTRAL) {
-        kluddraRaisedBorder(isColoredSurface = false)
-    } else {
-        kluddraRaisedBorder(isColoredSurface = true)
-    }
+    val border = kluddraNoteCardBorder(palette)
 
     // Dynamic height driven by actual note length: short notes stay compact, longer notes grow naturally tall!
     val maxPreviewBlocks = if (isCompactGrid) 12 else 6
