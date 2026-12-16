@@ -5,9 +5,8 @@
 <br />
 
 <p>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra"><img src="docs/brand/badges/badge-obtainium.png" alt="Get it on Obtainium" height="54" /></a>
-  &nbsp;&nbsp;
-  <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591"><img src="docs/brand/badges/badge-fdroid.svg" alt="Get it on F-Droid (packaging in review)" height="54" /></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra"><img src="docs/brand/badges/badge-obtainium.png" alt="Get it on Obtainium" height="48" /></a>
+  <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591"><img src="docs/brand/badges/badge-fdroid.svg" alt="Get it on F-Droid (packaging in review)" height="48" /></a>
 </p>
 <p>
   <sub>Or download the signed APK directly from <a href="https://github.com/fraggelabs/kluddra/releases/latest"><b>GitHub Releases</b></a> &nbsp;·&nbsp; F-Droid packaging currently in review</sub>
@@ -110,9 +109,8 @@
 ### Android App (`app.kluddra.android`)
 
 <p>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra"><img src="docs/brand/badges/badge-obtainium.png" alt="Get it on Obtainium" height="48" /></a>
-  &nbsp;&nbsp;
-  <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591"><img src="docs/brand/badges/badge-fdroid.svg" alt="Get it on F-Droid (packaging in review)" height="48" /></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra"><img src="docs/brand/badges/badge-obtainium.png" alt="Get it on Obtainium" height="46" /></a>
+  <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591"><img src="docs/brand/badges/badge-fdroid.svg" alt="Get it on F-Droid (packaging in review)" height="46" /></a>
 </p>
 
 - **Obtainium & GitHub Releases:** Tap **Get it on Obtainium** for automatic updates straight from GitHub, or download the signed APK manually from [GitHub Releases](https://github.com/fraggelabs/kluddra/releases/latest).
