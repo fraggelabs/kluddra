@@ -2,8 +2,17 @@
 
 <img src="docs/brand/readme-hero.png" alt="Kluddra — Your data. Your device. Your own cloud." width="100%" />
 
-<br />
-<br />
+<p>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra">
+    <img src="docs/brand/badges/badge-obtainium.png" alt="Get it on Obtainium" height="76" />
+  </a>
+  <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591">
+    <img src="docs/brand/badges/badge-fdroid.svg" alt="Get it on F-Droid (packaging in review)" height="76" />
+  </a>
+</p>
+<p>
+  <sub>Or download the signed APK directly from <a href="https://github.com/fraggelabs/kluddra/releases/latest"><b>GitHub Releases</b></a> &nbsp;·&nbsp; F-Droid packaging currently in review</sub>
+</p>
 
 [![Latest Release](https://img.shields.io/github/v/release/fraggelabs/kluddra?style=flat-square&label=Release&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/releases/latest)
 [![Android CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/android-ci.yml?branch=main&style=flat-square&label=Android%20CI&logo=android&logoColor=white&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/actions/workflows/android-ci.yml)
@@ -102,16 +111,15 @@
 ### Android App (`app.kluddra.android`)
 
 <p>
-  <a href="https://github.com/fraggelabs/kluddra/releases/latest">
-    <img src="https://img.shields.io/badge/Download%20APK-GitHub%20Releases-FF661A?style=for-the-badge&logo=github&logoColor=white&labelColor=16161A" alt="Download APK from GitHub Releases" />
-  </a>
-  &nbsp;
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra">
-    <img src="https://img.shields.io/badge/Get%20it%20on-Obtainium-FF661A?style=for-the-badge&logo=android&logoColor=white&labelColor=16161A" alt="Get it on Obtainium" />
+    <img src="docs/brand/badges/badge-obtainium.png" alt="Get it on Obtainium" height="68" />
+  </a>
+  <a href="https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591">
+    <img src="docs/brand/badges/badge-fdroid.svg" alt="Get it on F-Droid (packaging in review)" height="68" />
   </a>
 </p>
 
-- **GitHub Releases & Obtainium:** Download the signed APK directly from [GitHub Releases](https://github.com/fraggelabs/kluddra/releases/latest) or tap **Get it on Obtainium** above for automatic updates straight from GitHub.
+- **Obtainium & GitHub Releases:** Tap **Get it on Obtainium** for automatic updates straight from GitHub, or download the signed APK manually from [GitHub Releases](https://github.com/fraggelabs/kluddra/releases/latest).
 - **F-Droid:** Packaging in review ([`fdroid/fdroiddata!59591`](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591)). *(Note: GitHub APKs are signed with the Fraggelabs release key, while F-Droid signs its own builds — switching between the two requires reinstalling.)*
 - **Build from source:** Requires JDK 17+ and Android SDK:
   ```bash
