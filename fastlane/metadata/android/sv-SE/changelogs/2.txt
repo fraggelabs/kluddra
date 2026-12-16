@@ -1,0 +1,6 @@
+Nyheter i 1.0.1:
+• Ny stilren orange och svart Fraggelabs-ikon
+• Upphöjd inramning med mjuka skuggor för fastklistrade anteckningar och inköpslistans skrivruta
+• Diskret kantlinje runt anteckningskort i ljust tema för tydligare kontrast
+• Omedelbar utloggning även om tidigare server är offline
+• Automatisk versal- och bindestrecksformatering för KLUD-installationskoder

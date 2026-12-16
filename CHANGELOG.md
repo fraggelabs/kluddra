@@ -1,9 +1,13 @@
 # Changelog
 
 All notable changes to **Kluddra** are documented in this file.
-Fixes collected under **[Unreleased] (v1.0.1)** live on `main` and are released together when we bump `versionCode`/`versionName` and push tag `v1.0.1` (which automatically triggers F-Droid and the GHCR Docker build).
+Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
-## [Unreleased] — planned for `v1.0.1`
+## [Unreleased]
+
+---
+
+## [1.0.1] — 2026-12-16
 
 ### Android
 - **Instant sign-out when server is offline/unreachable:** Signing out (both *Keep local copy* and *Clear all local data*) now clears the local session and Room database immediately (< 30 ms) and revokes the previous server token asynchronously in the background with a short 3-second timeout, preventing a 10-second freeze when the old server is offline.

@@ -5,6 +5,7 @@
 <br />
 <br />
 
+[![Latest Release](https://img.shields.io/github/v/release/fraggelabs/kluddra?style=flat-square&label=Release&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/releases/latest)
 [![Android CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/android-ci.yml?branch=main&style=flat-square&label=Android%20CI&logo=android&logoColor=white&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/actions/workflows/android-ci.yml)
 [![Server CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/server-ci.yml?branch=main&style=flat-square&label=Server%20CI&logo=go&logoColor=white&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/actions/workflows/server-ci.yml)
 [![Docker Image](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-FF661A?style=flat-square&logo=docker&logoColor=white&labelColor=16161A)](https://github.com/fraggelabs/kluddra/pkgs/container/kluddra-server)
@@ -99,7 +100,19 @@
 ## Get Kluddra
 
 ### Android App (`app.kluddra.android`)
-- **F-Droid:** Packaging in review ([`fdroid/fdroiddata!59591`](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591)).
+
+<p>
+  <a href="https://github.com/fraggelabs/kluddra/releases/latest">
+    <img src="https://img.shields.io/badge/Download%20APK-GitHub%20Releases-FF661A?style=for-the-badge&logo=github&logoColor=white&labelColor=16161A" alt="Download APK from GitHub Releases" />
+  </a>
+  &nbsp;
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/fraggelabs/kluddra">
+    <img src="https://img.shields.io/badge/Get%20it%20on-Obtainium-FF661A?style=for-the-badge&logo=android&logoColor=white&labelColor=16161A" alt="Get it on Obtainium" />
+  </a>
+</p>
+
+- **GitHub Releases & Obtainium:** Download the signed APK directly from [GitHub Releases](https://github.com/fraggelabs/kluddra/releases/latest) or tap **Get it on Obtainium** above for automatic updates straight from GitHub.
+- **F-Droid:** Packaging in review ([`fdroid/fdroiddata!59591`](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/59591)). *(Note: GitHub APKs are signed with the Fraggelabs release key, while F-Droid signs its own builds — switching between the two requires reinstalling.)*
 - **Build from source:** Requires JDK 17+ and Android SDK:
   ```bash
   cd android

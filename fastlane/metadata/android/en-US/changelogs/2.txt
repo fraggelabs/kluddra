@@ -1,0 +1,6 @@
+What's new in 1.0.1:
+• New minimalist Orange & Obsidian Fraggelabs app icon
+• Elevated framed design with soft shadows for Pinned notes and Shopping add input
+• Subtle Light-theme borders around note cards for clearer contrast
+• Instant sign-out even when the previous server is offline
+• Live uppercase & hyphen auto-formatting for KLUD setup codes
