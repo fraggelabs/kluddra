@@ -1,31 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="obsidianBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#16161A"/>
-      <stop offset="100%" stop-color="#09090B"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F6F3FC"/>
+      <stop offset="100%" stop-color="#E0D6F5"/>
     </linearGradient>
-    <radialGradient id="warmGlow" cx="50%" cy="45%" r="42%">
-      <stop offset="0%" stop-color="#FF661A" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#FF661A" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="fraggelabsOrange" x1="18%" y1="18%" x2="82%" y2="82%">
-      <stop offset="0%" stop-color="#FF8A2E"/>
-      <stop offset="100%" stop-color="#FF480E"/>
+    <linearGradient id="cookieGrad" x1="0.15" y1="0.15" x2="0.85" y2="0.85">
+      <stop offset="0%" stop-color="#7E5ED8"/>
+      <stop offset="100%" stop-color="#563AA6"/>
     </linearGradient>
+    <linearGradient id="mintGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#94E8C8"/>
+      <stop offset="100%" stop-color="#5CD0A8"/>
+    </linearGradient>
+    <filter id="shadowCookie" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#482C96" flood-opacity="0.28"/>
+    </filter>
+    <filter id="shadowNote" x="-20%" y="-20%" width="140%" height="145%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#221252" flood-opacity="0.24"/>
+    </filter>
+    <filter id="shadowBadge" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#102A20" flood-opacity="0.26"/>
+    </filter>
   </defs>
-
-  <!-- Fraggelabs Obsidian Matte-Black Canvas -->
-  <rect width="512" height="512" fill="url(#obsidianBg)"/>
-  <rect width="512" height="512" fill="url(#warmGlow)"/>
-
-  <!-- Fraggelabs Signature Open Frame (reusable across every app) -->
-  <g id="fraggelabs-open-frame" fill="none" stroke="url(#fraggelabsOrange)" stroke-width="24.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M 268 108 L 174 108 A 66 66 0 0 0 108 174 L 108 338 A 66 66 0 0 0 174 404 L 338 404 A 66 66 0 0 0 404 338 L 404 244"/>
-  </g>
-
-  <!-- App-Specific Symbol: Kluddra (abstract stylus + scribble wave) -->
-  <g id="app-symbol-kluddra" fill="none" stroke="url(#fraggelabsOrange)" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="404" y1="108" x2="256" y2="256" stroke-width="32.5"/>
-    <path d="M 169 328 C 205 276, 246 358, 318 318" stroke-width="22.5"/>
-  </g>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <path d="M437.48,256 L436.11,264.85 L432.21,273.36 L426.31,281.26 L419.2,288.46 L411.82,295.03 L405.03,301.21 L399.56,307.36 L395.8,313.91 L393.83,321.19 L393.35,329.41 L393.78,338.58 L394.36,348.45 L394.29,358.56 L392.87,368.33 L389.62,377.1 L384.33,384.33 L377.1,389.62 L368.33,392.87 L358.56,394.29 L348.45,394.36 L338.58,393.78 L329.41,393.35 L321.19,393.83 L313.91,395.8 L307.36,399.56 L301.21,405.03 L295.03,411.82 L288.46,419.2 L281.26,426.31 L273.36,432.21 L264.85,436.11 L256,437.48 L247.15,436.11 L238.64,432.21 L230.74,426.31 L223.54,419.2 L216.97,411.82 L210.79,405.03 L204.64,399.56 L198.09,395.8 L190.81,393.83 L182.59,393.35 L173.42,393.78 L163.55,394.36 L153.44,394.29 L143.67,392.87 L134.9,389.62 L127.67,384.33 L122.38,377.1 L119.13,368.33 L117.71,358.56 L117.64,348.45 L118.22,338.58 L118.65,329.41 L118.17,321.19 L116.2,313.91 L112.44,307.36 L106.97,301.21 L100.18,295.03 L92.8,288.46 L85.69,281.26 L79.79,273.36 L75.89,264.85 L74.52,256 L75.89,247.15 L79.79,238.64 L85.69,230.74 L92.8,223.54 L100.18,216.97 L106.97,210.79 L112.44,204.64 L116.2,198.09 L118.17,190.81 L118.65,182.59 L118.22,173.42 L117.64,163.55 L117.71,153.44 L119.13,143.67 L122.38,134.9 L127.67,127.67 L134.9,122.38 L143.67,119.13 L153.44,117.71 L163.55,117.64 L173.42,118.22 L182.59,118.65 L190.81,118.17 L198.09,116.2 L204.64,112.44 L210.79,106.97 L216.97,100.18 L223.54,92.8 L230.74,85.69 L238.64,79.79 L247.15,75.89 L256,74.52 L264.85,75.89 L273.36,79.79 L281.26,85.69 L288.46,92.8 L295.03,100.18 L301.21,106.97 L307.36,112.44 L313.91,116.2 L321.19,118.17 L329.41,118.65 L338.58,118.22 L348.45,117.64 L358.56,117.71 L368.33,119.13 L377.1,122.38 L384.33,127.67 L389.62,134.9 L392.87,143.67 L394.29,153.44 L394.36,163.55 L393.78,173.42 L393.35,182.59 L393.83,190.81 L395.8,198.09 L399.56,204.64 L405.03,210.79 L411.82,216.97 L419.2,223.54 L426.31,230.74 L432.21,238.64 L436.11,247.15 Z" fill="url(#cookieGrad)" filter="url(#shadowCookie)"/>
+  <rect x="178" y="171" width="156" height="170" rx="33" fill="#FFFFFF" filter="url(#shadowNote)"/>
+  <rect x="204" y="204" width="78" height="17" rx="8.5" fill="#674AB8"/>
+  <rect x="204" y="239" width="104" height="14" rx="7" fill="#B2A4DE"/>
+  <rect x="204" y="268" width="73" height="14" rx="7" fill="#D0C6EE"/>
+  <circle cx="315" cy="318" r="32.8" fill="url(#mintGrad)" filter="url(#shadowBadge)"/>
+  <path d="M300 318.5 L311 329.5 L330 307.5" fill="none" stroke="#10362A" stroke-width="8.8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

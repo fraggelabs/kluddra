@@ -1,8 +1,8 @@
 {
   "name": "Kluddra",
   "short_name": "Kluddra",
-  "theme_color": "#09090B",
-  "background_color": "#09090B",
+  "theme_color": "#674AB8",
+  "background_color": "#ECE8F3",
   "display": "standalone",
   "icons": [
     {

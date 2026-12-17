@@ -12,12 +12,12 @@
   <sub>Or download the signed APK directly from <a href="https://github.com/fraggelabs/kluddra/releases/latest"><b>GitHub Releases</b></a> &nbsp;·&nbsp; F-Droid packaging currently in review</sub>
 </p>
 
-[![Latest Release](https://img.shields.io/github/v/release/fraggelabs/kluddra?style=flat-square&label=Release&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/releases/latest)
-[![Android CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/android-ci.yml?branch=main&style=flat-square&label=Android%20CI&logo=android&logoColor=white&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/actions/workflows/android-ci.yml)
-[![Server CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/server-ci.yml?branch=main&style=flat-square&label=Server%20CI&logo=go&logoColor=white&color=FF661A&labelColor=16161A)](https://github.com/fraggelabs/kluddra/actions/workflows/server-ci.yml)
-[![Docker Image](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-FF661A?style=flat-square&logo=docker&logoColor=white&labelColor=16161A)](https://github.com/fraggelabs/kluddra/pkgs/container/kluddra-server)
-[![License](https://img.shields.io/badge/License-Apache%202.0-FF661A?style=flat-square&labelColor=16161A)](LICENSE)
-[![FOSS](https://img.shields.io/badge/FOSS-Zero%20Trackers-16161A?style=flat-square&labelColor=FF661A)](docs/privacy-policy.md)
+[![Latest Release](https://img.shields.io/github/v/release/fraggelabs/kluddra?style=flat-square&label=Release&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/releases/latest)
+[![Android CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/android-ci.yml?branch=main&style=flat-square&label=Android%20CI&logo=android&logoColor=white&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/actions/workflows/android-ci.yml)
+[![Server CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/server-ci.yml?branch=main&style=flat-square&label=Server%20CI&logo=go&logoColor=white&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/actions/workflows/server-ci.yml)
+[![Docker Image](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-674AB8?style=flat-square&logo=docker&logoColor=white&labelColor=23242B)](https://github.com/fraggelabs/kluddra/pkgs/container/kluddra-server)
+[![License](https://img.shields.io/badge/License-Apache%202.0-674AB8?style=flat-square&labelColor=23242B)](LICENSE)
+[![FOSS](https://img.shields.io/badge/FOSS-Zero%20Trackers-23242B?style=flat-square&labelColor=674AB8)](docs/privacy-policy.md)
 
 <p>
   <a href="#features">Features</a> &nbsp;·&nbsp;
@@ -169,7 +169,7 @@ flowchart LR
 | :--- | :--- |
 | **Android App** (`android/`) | Kotlin, Jetpack Compose, Material 3 Expressive (`1.5.0`), Material 3 Adaptive (`1.2.0`), Room (`FTS4`), DataStore, Android Keystore `AES-256-GCM`, Ktor |
 | **Server** (`server/`) | Go + SQLite (`WAL`), Argon2id passwords, rotating refresh tokens with reuse detection, rate limiting, `distroless:nonroot` (`read_only`, `cap_drop: ALL`) |
-| **Brand & PWA Icons** (`docs/brand/`) | Reusable Fraggelabs Open Frame vector SVGs + Android/iOS PWA icon pack (`apple-touch-icon.png`, `icon-maskable-512.png`, `site.webmanifest`) |
+| **Brand & PWA Icons** (`docs/brand/`) | Material 3 Expressive Cookie vector SVG (`kluddra-icon.svg`) + Android/iOS PWA icon pack (`apple-touch-icon.png`, `icon-maskable-512.png`, `site.webmanifest`) |
 
 ---
 
@@ -184,7 +184,7 @@ flowchart LR
 | [Security & Privacy Model](docs/security.md) | Threat model, token rotation, transport rules & container hardening |
 | [Privacy Policy](docs/privacy-policy.md) | Bilingual (EN + SV) zero-tracking privacy policy |
 | [F-Droid Packaging Guide](docs/fdroid-submission.md) | FOSS build metadata and release tag automation |
-| [Changelog](CHANGELOG.md) | Release history and upcoming `v1.0.1` improvements |
+| [Changelog](CHANGELOG.md) | Release history and upcoming improvements |
 
 ---
 

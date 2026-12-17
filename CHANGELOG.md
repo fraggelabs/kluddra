@@ -5,6 +5,12 @@ Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on G
 
 ## [Unreleased]
 
+### Android
+- **New Expressive Cookie app icon:** Replaced the launcher icon (`ic_launcher`, adaptive foreground/background/monochrome, store `512×512`, Fastlane, SVG master, and PWA icon pack) with the new Material 3 Expressive 8-scallop Iris Purple cookie emblem on Kluddra's soft Lavender canvas with a white note card and mint checkmark badge.
+
+### Deploy & Docs
+- Refreshed `README.md` hero banner (`docs/brand/readme-hero.png`), status badges (`#674AB8` / `#23242B`), `1024×500` Feature Graphic, and phone store screenshots to match the new Expressive Cookie icon and elevated UI framing.
+
 ---
 
 ## [1.0.1] — 2026-12-16
