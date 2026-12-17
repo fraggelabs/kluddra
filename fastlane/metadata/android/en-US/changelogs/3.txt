@@ -1,0 +1,4 @@
+What's new in 1.0.2:
+• New Expressive Cookie app icon matching Kluddra's Material 3 Iris Purple, soft Lavender, and Mint palette
+• Updated Android 13+ Material You monochrome themed launcher icon
+• Refreshed store icon, Feature Graphic, and elevated UI screenshots

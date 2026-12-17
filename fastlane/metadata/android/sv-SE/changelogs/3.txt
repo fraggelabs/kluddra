@@ -1,0 +1,4 @@
+Nyheter i 1.0.2:
+• Ny Expressive Cookie-appikon som matchar Kluddras färgskala i Iris-lila, mjuk lavendel och mint
+• Uppdaterad monokrom temaanpassad ikon för Android 13+ (Material You)
+• Uppdaterad butiksikon, Feature Graphic och skärmdumpar

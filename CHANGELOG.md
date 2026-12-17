@@ -5,6 +5,10 @@ Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on G
 
 ## [Unreleased]
 
+---
+
+## [1.0.2] — 2026-12-17
+
 ### Android
 - **New Expressive Cookie app icon:** Replaced the launcher icon (`ic_launcher`, adaptive foreground/background/monochrome, store `512×512`, Fastlane, SVG master, and PWA icon pack) with the new Material 3 Expressive 8-scallop Iris Purple cookie emblem on Kluddra's soft Lavender canvas with a white note card and mint checkmark badge.
 
