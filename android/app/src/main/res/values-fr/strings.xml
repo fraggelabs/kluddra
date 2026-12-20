@@ -171,4 +171,6 @@
     <string name="date_yesterday">Hier</string>
     <string name="editor_meta_edited_created">Modifiée %1$s · Créée %2$s</string>
     <string name="editor_meta_created">Créée %1$s</string>
+    <string name="action_copy_all">Copier toute la note</string>
+    <string name="note_copied_toast">Note copiée</string>
 </resources>

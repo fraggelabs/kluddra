@@ -20,6 +20,7 @@ import (
 	"github.com/fraggelabs/kluddra/server/internal/id"
 	"github.com/fraggelabs/kluddra/server/internal/model"
 	kluddrasync "github.com/fraggelabs/kluddra/server/internal/sync"
+	"github.com/fraggelabs/kluddra/server/internal/webui"
 )
 
 type claimsCtxKey struct{}
@@ -91,6 +92,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/export", s.requireAuth(s.handleExport))
 	mux.HandleFunc("POST /api/v1/admin/backup", s.requireAuth(s.handleAdminBackup))
 
+	// Unknown API routes always return JSON 404 (never SPA index.html)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "endpoint not found")
+	})
+
+	// Embedded Kluddra Web App / Windows 11 PWA
+	mux.Handle("/", webui.Handler())
+
 	return s.withRecover(s.withSecurityHeaders(s.withSafeLogging(s.withGeneralRateLimit(mux))))
 }
 
@@ -154,6 +163,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("security_event", "event", "setup_completed", "client_ip", clientIP, "username", resp.User.Username)
+	if wantsCookieAuth(r) {
+		s.setRefreshCookie(w, r, resp.RefreshToken)
+		resp.RefreshToken = ""
+	}
 	writeJSON(w, http.StatusCreated, resp)
 }
 
@@ -219,6 +232,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.authSvc.ClearLoginFailures(r.Context(), clientIP, normUser)
 	s.logger.Info("security_event", "event", "login_success", "client_ip", clientIP, "username", resp.User.Username, "session_id", resp.SessionID)
+	if wantsCookieAuth(r) {
+		s.setRefreshCookie(w, r, resp.RefreshToken)
+		resp.RefreshToken = ""
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -234,13 +251,36 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		RefreshToken string `json:"refresh_token"`
 		DeviceName   string `json:"device_name"`
 	}
-	if err := decodeJSON(w, r, 16<<10, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
-		return
+	cookieMode := wantsCookieAuth(r)
+	if cookieMode {
+		// Allow optional JSON body (e.g. device_name) while reading the HttpOnly refresh cookie.
+		if r.Body != nil && r.ContentLength != 0 {
+			if err := decodeJSON(w, r, 16<<10, &req); err != nil {
+				writeError(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+				return
+			}
+		}
+		if req.RefreshToken == "" {
+			if c, err := r.Cookie(refreshCookieName); err == nil {
+				req.RefreshToken = strings.TrimSpace(c.Value)
+			}
+		}
+		if req.RefreshToken == "" {
+			writeError(w, http.StatusUnauthorized, "INVALID_REFRESH_TOKEN", "missing refresh cookie")
+			return
+		}
+	} else {
+		if err := decodeJSON(w, r, 16<<10, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+			return
+		}
 	}
 
 	resp, err := s.authSvc.Refresh(r.Context(), req.RefreshToken, req.DeviceName)
 	if err != nil {
+		if cookieMode {
+			s.clearRefreshCookie(w, r)
+		}
 		if errors.Is(err, auth.ErrTokenReused) {
 			s.logger.Warn("security_event", "event", "token_reuse_detected", "client_ip", clientIP)
 			writeError(w, http.StatusUnauthorized, "TOKEN_REUSED", "session revoked due to token reuse")
@@ -248,6 +288,10 @@ func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusUnauthorized, "INVALID_REFRESH_TOKEN", "invalid or expired refresh token")
 		return
+	}
+	if cookieMode {
+		s.setRefreshCookie(w, r, resp.RefreshToken)
+		resp.RefreshToken = ""
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -258,6 +302,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "LOGOUT_FAILED", "failed to revoke session")
 		return
 	}
+	s.clearRefreshCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -632,7 +677,7 @@ func (s *Server) allowAuthIPRate(r *http.Request, scope string) bool {
 
 func (s *Server) withGeneralRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/health" {
+		if r.URL.Path == "/api/v1/health" || !strings.HasPrefix(r.URL.Path, "/api/") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -658,15 +703,70 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 	})
 }
 
+const (
+	refreshCookieName = "kluddra_refresh"
+	webAppCSP         = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
+
+func wantsCookieAuth(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Kluddra-Auth-Mode")), "cookie")
+}
+
+func isHTTPSRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+	if idx := strings.IndexByte(proto, ','); idx >= 0 {
+		proto = strings.TrimSpace(proto[:idx])
+	}
+	return strings.EqualFold(proto, "https")
+}
+
+func (s *Server) setRefreshCookie(w http.ResponseWriter, r *http.Request, token string) {
+	maxAge := int(s.cfg.RefreshTokenTTL.Seconds())
+	if maxAge <= 0 {
+		maxAge = 30 * 24 * 3600
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     refreshCookieName,
+		Value:    token,
+		Path:     "/api/v1/auth",
+		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   maxAge,
+	})
+}
+
+func (s *Server) clearRefreshCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     refreshCookieName,
+		Value:    "",
+		Path:     "/api/v1/auth",
+		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   -1,
+	})
+}
+
 func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		w.Header().Set("Permissions-Policy", "interest-cohort=()")
-		w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+			w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		} else {
+			w.Header().Set("Content-Security-Policy", webAppCSP)
+			if isHTTPSRequest(r) {
+				w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -171,4 +171,6 @@
     <string name="date_yesterday">Igår</string>
     <string name="editor_meta_edited_created">Ändrad %1$s · Skapad %2$s</string>
     <string name="editor_meta_created">Skapad %1$s</string>
+    <string name="action_copy_all">Kopiera hela anteckningen</string>
+    <string name="note_copied_toast">Anteckning kopierad</string>
 </resources>

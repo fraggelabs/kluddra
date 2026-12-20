@@ -24,6 +24,7 @@ data class NoteEditorUiState(
     val blocks: List<NoteBlock> = listOf(NoteBlock("b0", NoteBlockType.PARAGRAPH, "")),
     val focusedBlockIndex: Int = 0,
     val focusRequestCounter: Int = 0,
+    val pendingCursorOffset: Int? = null,
     val colorKey: String = NoteColor.LAVENDER.key,
     val isPinned: Boolean = false,
     val isReadOnly: Boolean = false,
@@ -62,7 +63,7 @@ class NoteEditorViewModel(
 
         if (noteId.isNullOrBlank()) {
             val freshId = UuidV7.generate()
-            val parsedBlocks = NoteFormatting.parseBlocks(initialBody)
+            val parsedBlocks = NoteFormatting.parseEditorBlocks(initialBody)
             nextBlockUid = parsedBlocks.size + 1
             val now = System.currentTimeMillis()
             _uiState.value = NoteEditorUiState(
@@ -100,7 +101,7 @@ class NoteEditorViewModel(
                 if (entity == null) return@collect
                 _uiState.update { current ->
                     if (!current.isLoaded) {
-                        val parsedBlocks = NoteFormatting.parseBlocks(entity.body)
+                        val parsedBlocks = NoteFormatting.parseEditorBlocks(entity.body)
                         nextBlockUid = parsedBlocks.size + 1
                         val derived = NoteFormatting.autoGenerateTitle(entity.body)
                         val manual = entity.title.isNotBlank() && entity.title != derived
@@ -125,7 +126,7 @@ class NoteEditorViewModel(
                             createdAt = entity.createdAt,
                             updatedAt = entity.updatedAt,
                             title = if (entity.isReadOnly) entity.title else current.title,
-                            blocks = if (entity.isReadOnly) NoteFormatting.parseBlocks(entity.body) else current.blocks
+                            blocks = if (entity.isReadOnly) NoteFormatting.parseEditorBlocks(entity.body) else current.blocks
                         )
                     }
                 }
@@ -152,37 +153,63 @@ class NoteEditorViewModel(
     fun onBlockTextChange(index: Int, newText: String) {
         val state = _uiState.value
         if (state.isReadOnly || index !in state.blocks.indices) return
+        val current = state.blocks[index]
 
-        // Handle Enter key (newline inserted) -> split into next block, auto-continuing lists!
+        // Keep plain multi-line paragraphs inside ONE BasicTextField so Android's native
+        // "Select all", cross-line drag-selection, and Backspace work seamlessly across the note.
+        if (current.type == NoteBlockType.PARAGRAPH) {
+            if (newText.contains('\n')) {
+                val lines = newText.split('\n')
+                if (lines.any { NoteFormatting.isListPrefixLine(it) }) {
+                    val parsed = NoteFormatting.parseEditorBlocks(newText).map { it.copy(uid = newUid()) }
+                    val mutable = state.blocks.toMutableList()
+                    mutable.removeAt(index)
+                    mutable.addAll(index, parsed)
+                    val merged = NoteFormatting.mergeAdjacentParagraphs(mutable)
+                    val newFocus = (index + parsed.lastIndex).coerceIn(0, merged.lastIndex)
+                    _uiState.update {
+                        it.copy(
+                            blocks = merged,
+                            focusedBlockIndex = newFocus,
+                            focusRequestCounter = it.focusRequestCounter + 1,
+                            pendingCursorOffset = merged[newFocus].text.length
+                        )
+                    }
+                    scheduleAutoSave()
+                    return
+                }
+            }
+            val mutable = state.blocks.toMutableList()
+            mutable[index] = current.copy(text = newText)
+            _uiState.update { it.copy(blocks = mutable, focusedBlockIndex = index, pendingCursorOffset = null) }
+            scheduleAutoSave()
+            return
+        }
+
+        // List blocks (CHECKBOX / NUMBERED): Enter splits into next list item or exits empty list item.
         if (newText.contains('\n')) {
             val parts = newText.split('\n')
-            val current = state.blocks[index]
             val mutable = state.blocks.toMutableList()
 
-            // Pressing Enter on an empty list item exits list mode cleanly back to paragraph!
-            if (parts.size == 2 && parts[0].isEmpty() && parts[1].isEmpty() && current.type != NoteBlockType.PARAGRAPH) {
+            if (parts.size == 2 && parts[0].isEmpty() && parts[1].isEmpty()) {
                 mutable[index] = current.copy(type = NoteBlockType.PARAGRAPH, isChecked = false, text = "")
+                val (merged, targetIdx, cursorPos) = mergeAroundIndex(mutable, index, 0)
                 _uiState.update {
-                    it.copy(blocks = mutable, focusedBlockIndex = index, focusRequestCounter = it.focusRequestCounter + 1)
+                    it.copy(
+                        blocks = merged,
+                        focusedBlockIndex = targetIdx,
+                        focusRequestCounter = it.focusRequestCounter + 1,
+                        pendingCursorOffset = cursorPos
+                    )
                 }
                 scheduleAutoSave()
                 return
             }
 
             mutable[index] = current.copy(text = parts.first())
-            val nextType = when (current.type) {
-                NoteBlockType.CHECKBOX -> NoteBlockType.CHECKBOX
-                NoteBlockType.NUMBERED -> NoteBlockType.NUMBERED
-                NoteBlockType.PARAGRAPH -> NoteBlockType.PARAGRAPH
-            }
             var insertIdx = index + 1
             for (i in 1 until parts.size) {
-                val parsedLine = if (nextType == NoteBlockType.PARAGRAPH) {
-                    NoteFormatting.parseBlocks(parts[i]).first().copy(uid = newUid())
-                } else {
-                    NoteBlock(uid = newUid(), type = nextType, text = parts[i], isChecked = false)
-                }
-                mutable.add(insertIdx, parsedLine)
+                mutable.add(insertIdx, NoteBlock(uid = newUid(), type = current.type, text = parts[i], isChecked = false))
                 insertIdx++
             }
             val newFocus = (insertIdx - 1).coerceIn(0, mutable.lastIndex)
@@ -190,7 +217,8 @@ class NoteEditorViewModel(
                 it.copy(
                     blocks = mutable,
                     focusedBlockIndex = newFocus,
-                    focusRequestCounter = it.focusRequestCounter + 1
+                    focusRequestCounter = it.focusRequestCounter + 1,
+                    pendingCursorOffset = 0
                 )
             }
             scheduleAutoSave()
@@ -198,33 +226,73 @@ class NoteEditorViewModel(
         }
 
         val mutable = state.blocks.toMutableList()
-        mutable[index] = mutable[index].copy(text = newText)
-        _uiState.update { it.copy(blocks = mutable, focusedBlockIndex = index) }
+        mutable[index] = current.copy(text = newText)
+        _uiState.update { it.copy(blocks = mutable, focusedBlockIndex = index, pendingCursorOffset = null) }
         scheduleAutoSave()
     }
 
-    fun onBlockBackspaceWhenEmpty(index: Int) {
+    /**
+     * Handles Backspace pressed when cursor is at position 0 of ANY block (empty OR non-empty):
+     * - On a CHECKBOX / NUMBERED block: removes list prefix -> converts to plain PARAGRAPH (preserving text).
+     * - On a PARAGRAPH block (index > 0): merges its text onto the end of the previous block seamlessly.
+     */
+    fun onBlockBackspaceAtStart(index: Int) {
         val state = _uiState.value
         if (state.isReadOnly || index !in state.blocks.indices) return
         val current = state.blocks[index]
         val mutable = state.blocks.toMutableList()
 
-        // First convert empty checkbox/numbered item back to plain paragraph
         if (current.type != NoteBlockType.PARAGRAPH) {
             mutable[index] = current.copy(type = NoteBlockType.PARAGRAPH, isChecked = false)
-            _uiState.update { it.copy(blocks = mutable, focusedBlockIndex = index) }
+            val (merged, targetIdx, cursorPos) = mergeAroundIndex(mutable, index, 0)
+            _uiState.update {
+                it.copy(
+                    blocks = merged,
+                    focusedBlockIndex = targetIdx,
+                    focusRequestCounter = it.focusRequestCounter + 1,
+                    pendingCursorOffset = cursorPos
+                )
+            }
             scheduleAutoSave()
             return
         }
 
-        // Otherwise remove empty paragraph line and move cursor up to previous line
         if (index > 0) {
+            val prev = mutable[index - 1]
+            val joinOffset = prev.text.length
+            val mergedText = if (prev.type == NoteBlockType.PARAGRAPH) {
+                prev.text + current.text
+            } else {
+                // Joining a multi-line paragraph onto a list item keeps first line on the list item
+                // and leaves any remaining lines in the paragraph below.
+                val nl = current.text.indexOf('\n')
+                if (nl >= 0) {
+                    val firstPart = current.text.substring(0, nl)
+                    val rest = current.text.substring(nl + 1)
+                    mutable[index - 1] = prev.copy(text = prev.text + firstPart)
+                    mutable[index] = current.copy(text = rest)
+                    _uiState.update {
+                        it.copy(
+                            blocks = mutable,
+                            focusedBlockIndex = index - 1,
+                            focusRequestCounter = it.focusRequestCounter + 1,
+                            pendingCursorOffset = joinOffset
+                        )
+                    }
+                    scheduleAutoSave()
+                    return
+                } else {
+                    prev.text + current.text
+                }
+            }
+            mutable[index - 1] = prev.copy(text = mergedText)
             mutable.removeAt(index)
             _uiState.update {
                 it.copy(
                     blocks = mutable,
                     focusedBlockIndex = index - 1,
-                    focusRequestCounter = it.focusRequestCounter + 1
+                    focusRequestCounter = it.focusRequestCounter + 1,
+                    pendingCursorOffset = joinOffset
                 )
             }
             scheduleAutoSave()
@@ -242,25 +310,90 @@ class NoteEditorViewModel(
         scheduleAutoSave()
     }
 
-    fun toggleListTypeOnFocusedBlock(targetType: NoteBlockType) {
+    fun toggleListTypeOnFocusedBlock(targetType: NoteBlockType, cursorOffset: Int = -1) {
         val state = _uiState.value
-        if (state.isReadOnly) return
+        if (state.isReadOnly || state.blocks.isEmpty()) return
         val idx = state.focusedBlockIndex.coerceIn(0, state.blocks.lastIndex)
         val current = state.blocks[idx]
         val nextType = if (current.type == targetType) NoteBlockType.PARAGRAPH else targetType
         val mutable = state.blocks.toMutableList()
+
+        // Splitting a single line out of a multi-line PARAGRAPH into a CHECKBOX / NUMBERED block
+        if (current.type == NoteBlockType.PARAGRAPH && nextType != NoteBlockType.PARAGRAPH && current.text.contains('\n')) {
+            val safeCursor = (if (cursorOffset < 0) current.text.length else cursorOffset).coerceIn(0, current.text.length)
+            val lineStart = current.text.lastIndexOf('\n', (safeCursor - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+            val lineEnd = current.text.indexOf('\n', safeCursor).let { if (it < 0) current.text.length else it }
+            val before = if (lineStart > 0) current.text.substring(0, lineStart - 1) else null
+            val lineText = current.text.substring(lineStart, lineEnd)
+            val after = if (lineEnd < current.text.length) current.text.substring(lineEnd + 1) else null
+            val cursorInLine = (safeCursor - lineStart).coerceIn(0, lineText.length)
+
+            mutable.removeAt(idx)
+            var insertAt = idx
+            if (before != null) {
+                mutable.add(insertAt++, NoteBlock(uid = newUid(), type = NoteBlockType.PARAGRAPH, text = before))
+            }
+            val listIdx = insertAt
+            mutable.add(insertAt++, NoteBlock(uid = newUid(), type = nextType, text = lineText, isChecked = false))
+            if (after != null) {
+                mutable.add(insertAt, NoteBlock(uid = newUid(), type = NoteBlockType.PARAGRAPH, text = after))
+            }
+            _uiState.update {
+                it.copy(
+                    blocks = mutable,
+                    focusedBlockIndex = listIdx,
+                    focusRequestCounter = it.focusRequestCounter + 1,
+                    pendingCursorOffset = cursorInLine
+                )
+            }
+            scheduleAutoSave()
+            return
+        }
+
         mutable[idx] = current.copy(
             type = nextType,
             isChecked = if (nextType == NoteBlockType.CHECKBOX) current.isChecked else false
         )
+        val (finalBlocks, targetIdx, cursorPos) = if (nextType == NoteBlockType.PARAGRAPH) {
+            mergeAroundIndex(mutable, idx, (if (cursorOffset < 0) current.text.length else cursorOffset).coerceIn(0, current.text.length))
+        } else {
+            Triple(mutable.toList(), idx, (if (cursorOffset < 0) current.text.length else cursorOffset).coerceIn(0, current.text.length))
+        }
         _uiState.update {
             it.copy(
-                blocks = mutable,
-                focusedBlockIndex = idx,
-                focusRequestCounter = it.focusRequestCounter + 1
+                blocks = finalBlocks,
+                focusedBlockIndex = targetIdx,
+                focusRequestCounter = it.focusRequestCounter + 1,
+                pendingCursorOffset = cursorPos
             )
         }
         scheduleAutoSave()
+    }
+
+    private fun mergeAroundIndex(
+        mutable: MutableList<NoteBlock>,
+        index: Int,
+        cursorInIndex: Int
+    ): Triple<List<NoteBlock>, Int, Int> {
+        var targetIdx = index
+        var cursorPos = cursorInIndex
+        // Merge with previous PARAGRAPH if present
+        if (targetIdx > 0 && mutable[targetIdx].type == NoteBlockType.PARAGRAPH && mutable[targetIdx - 1].type == NoteBlockType.PARAGRAPH) {
+            val prev = mutable[targetIdx - 1]
+            val cur = mutable[targetIdx]
+            cursorPos = prev.text.length + 1 + cursorPos
+            mutable[targetIdx - 1] = prev.copy(text = "${prev.text}\n${cur.text}")
+            mutable.removeAt(targetIdx)
+            targetIdx -= 1
+        }
+        // Merge with next PARAGRAPH if present
+        if (targetIdx < mutable.lastIndex && mutable[targetIdx].type == NoteBlockType.PARAGRAPH && mutable[targetIdx + 1].type == NoteBlockType.PARAGRAPH) {
+            val cur = mutable[targetIdx]
+            val next = mutable[targetIdx + 1]
+            mutable[targetIdx] = cur.copy(text = "${cur.text}\n${next.text}")
+            mutable.removeAt(targetIdx + 1)
+        }
+        return Triple(mutable.toList(), targetIdx, cursorPos)
     }
 
     fun setColor(color: NoteColor) {

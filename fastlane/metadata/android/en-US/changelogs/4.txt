@@ -1,0 +1,7 @@
+What's new in 1.1.0:
+• Fixed false conflict copies when typing while syncing or changing note color/pin
+• Fixed Backspace at the start of any line on Android soft keyboards
+• Whole-note Select All for plain notes + 1-tap Copy entire note button
+• Replaced floating bottom bar with a docked keyboard-only formatting bar & top-bar color picker
+• More compact overview note cards
+• Server now embeds a built-in offline-first Web App / Windows 11 PWA

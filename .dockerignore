@@ -1,0 +1,12 @@
+.git
+android
+docs
+fastlane
+deploy
+web/node_modules
+web/dist
+server/bin
+server/data
+*.db
+*.db-wal
+*.db-shm

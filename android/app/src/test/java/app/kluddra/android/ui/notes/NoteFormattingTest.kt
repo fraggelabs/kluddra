@@ -109,6 +109,29 @@ class NoteFormattingTest {
     }
 
     @Test
+    fun `parseEditorBlocks merges adjacent paragraphs for whole-note Select All and round-trips losslessly`() {
+        val markdown = """
+            Line one
+            Line two
+            Line three
+            - [ ] Task A
+            - [x] Task B
+            Tail paragraph 1
+            Tail paragraph 2
+        """.trimIndent()
+
+        val editorBlocks = NoteFormatting.parseEditorBlocks(markdown)
+        assertEquals(4, editorBlocks.size)
+        assertEquals(NoteBlockType.PARAGRAPH, editorBlocks[0].type)
+        assertEquals("Line one\nLine two\nLine three", editorBlocks[0].text)
+        assertEquals(NoteBlockType.CHECKBOX, editorBlocks[1].type)
+        assertEquals(NoteBlockType.CHECKBOX, editorBlocks[2].type)
+        assertEquals(NoteBlockType.PARAGRAPH, editorBlocks[3].type)
+        assertEquals("Tail paragraph 1\nTail paragraph 2", editorBlocks[3].text)
+        assertEquals(markdown, NoteFormatting.serializeBlocks(editorBlocks))
+    }
+
+    @Test
     fun `smart neighbor color picker avoids immediate neighboring colors`() {
         val picked = NoteColor.pickAvoidingNeighbors(listOf("lavender", "pistachio", "salmon"))
         assertNotEquals(NoteColor.LAVENDER, picked)

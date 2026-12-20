@@ -171,4 +171,6 @@
     <string name="date_yesterday">Ontem</string>
     <string name="editor_meta_edited_created">Editada %1$s · Criada %2$s</string>
     <string name="editor_meta_created">Criada %1$s</string>
+    <string name="action_copy_all">Copiar nota inteira</string>
+    <string name="note_copied_toast">Nota copiada</string>
 </resources>

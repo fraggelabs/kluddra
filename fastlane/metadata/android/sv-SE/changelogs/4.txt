@@ -1,0 +1,7 @@
+Nyheter i 1.1.0:
+• Slut på falska konfliktkopior vid skrivande under pågående synk eller färgbyte
+• Fixade radera (Backspace) i början av rad på alla Android-tangentbord
+• Markera allt över hela anteckningen + 1-klicks "Kopiera hela anteckningen"
+• Dockad formateringslist ovanför tangentbordet + färgväljare i toppmenyn
+• Kompaktare anteckningskort i översikten
+• Servern inkluderar nu inbyggd Webbapp / Windows 11 PWA

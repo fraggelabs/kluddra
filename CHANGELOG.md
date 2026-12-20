@@ -7,6 +7,26 @@ Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on G
 
 ---
 
+## [1.1.0] — 2026-12-20
+
+### Android
+- **Fixed false conflict copies during active editing:** `SyncEngine` now advances `baseVersion` on remaining queued edits whenever an in-flight push completes (and never clobbers newer local typing with an older server snapshot), eliminating self-conflicts from typing while syncing or changing color/pin alongside edits.
+- **Fixed Backspace at the start of any line on Android soft keyboards:** Added a zero-width sentinel mechanism so pressing Backspace at column 0 of both empty and non-empty checklist, numbered, or paragraph lines reliably removes list prefixes or merges upward on Samsung Keyboard, Gboard, and SwiftKey.
+- **Whole-note Select All & 1-tap Copy All:** Merged consecutive plain-text lines into a single multi-line editor field so Android's native *Select all* and cross-line drag selection span the entire note, plus added a 1-tap *Copy entire note* button in the editor top bar (also handy for checklists).
+- **Non-overlapping docked keyboard formatting bar & top-bar color picker:** Replaced the floating bottom toolbar pill with a slim docked bar directly below the scroll area that only appears while the keyboard is open (never obscuring text while reading or typing), and turned the top-bar color dot into the 1-tap anchored color picker.
+- **More compact overview note cards:** Capped overview card previews to 5 items / 4 paragraph lines in grid view (4 items / 3 lines in list view) so long notes stay tidy and scannable.
+
+### Web App & Windows 11 PWA
+- **Built-in Web App / Desktop PWA (`web/`):** Added a fast, offline-first React + TypeScript web client embedded directly inside Kluddra Server (`//go:embed`) — accessible on Windows 11, macOS, Linux, and mobile browsers via your Synology HTTPS domain or local LAN IP (`http://192.168.1.x:8420`), and installable as a standalone Windows 11 desktop app (PWA) with zero `.exe` setup.
+- **Full Android feature & format parity:** Dual-pane desktop layout, all 10 calibrated pastel colors in Light & Dimmed Dark (`#23242B`) themes, elevated framed Pinned tray, block-based Markdown editor (checklists, numbered lists, `Ctrl+B` bold), read-only lock, 4-way sorting, full-text search (`Ctrl+K`), dedicated Shopping List with drag-and-drop reordering & Undo, Trash, JSON export, active device sessions, and Swedish/English UI.
+- **Offline-first IndexedDB delta sync:** Caches notes and shopping items locally in IndexedDB and syncs via `/api/v1/sync` with outbox queuing and zero-data-loss conflict copies.
+
+### Server
+- **Embedded Web UI & HttpOnly Cookie Auth:** Added `server/internal/webui` static SPA serving with strict route-aware CSP (`default-src 'self'` on Web UI, `default-src 'none'` preserved on `/api/*`), plus backwards-compatible `HttpOnly; SameSite=Strict` rotating refresh cookies (`X-Kluddra-Auth-Mode: cookie`) so browser sessions never store refresh tokens in `localStorage`.
+- **Multi-stage Docker build:** `server/Dockerfile` now compiles `web/` and embeds the production bundle into the same hardened `distroless:nonroot` multi-arch (`amd64`/`arm64`) image.
+
+---
+
 ## [1.0.2] — 2026-12-17
 
 ### Android

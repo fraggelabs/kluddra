@@ -84,6 +84,9 @@ interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(notes: List<NoteEntity>)
 
+    @Query("UPDATE notes SET version = :version, server_seq = :serverSeq WHERE id = :id")
+    suspend fun updateSyncMetadataOnly(id: String, version: Long, serverSeq: Long)
+
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun hardDeleteById(id: String)
 
@@ -130,6 +133,9 @@ interface ShoppingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<ShoppingItemEntity>)
 
+    @Query("UPDATE shopping_items SET version = :version, server_seq = :serverSeq WHERE id = :id")
+    suspend fun updateSyncMetadataOnly(id: String, version: Long, serverSeq: Long)
+
     @Query("DELETE FROM shopping_items")
     suspend fun clearAll()
 }
@@ -153,6 +159,12 @@ interface SyncDao {
 
     @Query("DELETE FROM pending_mutations WHERE entity_type = :entityType AND entity_id = :entityId")
     suspend fun deletePendingForEntity(entityType: String, entityId: String)
+
+    @Query("SELECT COUNT(*) FROM pending_mutations WHERE entity_type = :entityType AND entity_id = :entityId")
+    suspend fun countPendingForEntity(entityType: String, entityId: String): Int
+
+    @Query("UPDATE pending_mutations SET base_version = :newVersion WHERE entity_type = :entityType AND entity_id = :entityId AND base_version < :newVersion")
+    suspend fun advanceBaseVersion(entityType: String, entityId: String, newVersion: Long)
 
     @Query("SELECT DISTINCT entity_id FROM pending_mutations WHERE entity_type = :entityType")
     suspend fun getPendingEntityIds(entityType: String): List<String>

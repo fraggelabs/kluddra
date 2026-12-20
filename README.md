@@ -14,6 +14,7 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/fraggelabs/kluddra?style=flat-square&label=Release&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/releases/latest)
 [![Android CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/android-ci.yml?branch=main&style=flat-square&label=Android%20CI&logo=android&logoColor=white&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/actions/workflows/android-ci.yml)
+[![Web CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/web-ci.yml?branch=main&style=flat-square&label=Web%20CI&logo=react&logoColor=white&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/actions/workflows/web-ci.yml)
 [![Server CI](https://img.shields.io/github/actions/workflow/status/fraggelabs/kluddra/server-ci.yml?branch=main&style=flat-square&label=Server%20CI&logo=go&logoColor=white&color=674AB8&labelColor=23242B)](https://github.com/fraggelabs/kluddra/actions/workflows/server-ci.yml)
 [![Docker Image](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-674AB8?style=flat-square&logo=docker&logoColor=white&labelColor=23242B)](https://github.com/fraggelabs/kluddra/pkgs/container/kluddra-server)
 [![License](https://img.shields.io/badge/License-Apache%202.0-674AB8?style=flat-square&labelColor=23242B)](LICENSE)
@@ -32,7 +33,7 @@
 
 ---
 
-**Kluddra** is a fast, modern, open-source notes and shopping list app built with **Material 3 Expressive** design and uncompromising privacy. Use it **100 % offline on your device** right away — with zero accounts, zero ads, and zero telemetry — or connect your own lightweight **Go + SQLite** Docker server whenever you want conflict-safe sync across your phone and tablet.
+**Kluddra** is a fast, modern, open-source notes and shopping list suite — available as a native **Android app** and a **built-in Web App / Desktop PWA** (Windows 11, macOS, Linux & mobile browsers) — built with **Material 3 Expressive** design and uncompromising privacy. Use the Android app **100 % offline on your device** right away with zero accounts, zero ads, and zero telemetry, or run your own lightweight **Go + SQLite** Docker server for conflict-safe sync across your phone, tablet, and desktop web browser.
 
 ---
 
@@ -62,13 +63,13 @@
       </ul>
     </td>
     <td width="33%" valign="top">
-      <h3>🔒 Local-First or Own Cloud</h3>
+      <h3>🔒 Local-First &amp; Multi-Platform</h3>
       <ul>
-        <li><strong>Local-only mode:</strong> zero network calls, zero accounts required</li>
+        <li><strong>Android local-only mode:</strong> zero network calls, zero accounts required</li>
+        <li><strong>Built-in Web App &amp; Windows 11 PWA:</strong> served directly from your Kluddra Server (HTTPS or local LAN IP) with offline IndexedDB cache &amp; <code>HttpOnly</code> cookie auth</li>
         <li><strong>Conflict-safe sync:</strong> server-sequenced deltas create conflict copies instead of silently overwriting edits</li>
-        <li><strong>Adaptive layout:</strong> dual-pane tablet UI &amp; collapsible phone landscape header</li>
-        <li><strong>11 European languages</strong> with Android Per-App Language support</li>
-        <li><strong>100 % FOSS:</strong> no Google Play Services, no Firebase, no trackers</li>
+        <li><strong>Adaptive layout:</strong> dual-pane desktop &amp; tablet UI + collapsible phone landscape header</li>
+        <li><strong>100 % FOSS:</strong> no Google Play Services, no Firebase, no trackers, zero external CDNs</li>
       </ul>
     </td>
   </tr>
@@ -102,6 +103,17 @@
 </table>
 </div>
 
+### Desktop Web App & Windows 11 PWA (Built-In)
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/play-store-assets/screenshots/web_desktop_dark.png" alt="Desktop Web App Dimmed Dark" width="430" /><br /><sub><b>Desktop Web App · Dimmed Dark</b></sub></td>
+    <td align="center"><img src="docs/play-store-assets/screenshots/web_desktop_light.png" alt="Desktop Web App Light" width="430" /><br /><sub><b>Desktop Web App · Light</b></sub></td>
+  </tr>
+</table>
+</div>
+
 ---
 
 ## Get Kluddra
@@ -121,6 +133,11 @@
   ./gradlew assembleRelease
   ```
 - Works out of the box in **local-only mode** — no server required unless you want multi-device sync.
+
+### Web App & Windows 11 PWA (Built-In)
+No extra container or `.exe` installer needed — the offline-first **Kluddra Web App** is embedded directly inside the `kluddra-server` Docker image:
+- Open your Kluddra Server URL in **Edge, Chrome, or Firefox** (works over both your **HTTPS reverse proxy** and local LAN `http://192.168.1.x:8420`) and sign in with your existing Kluddra account.
+- On **Windows 11** (via HTTPS), click **Install app** in the browser address bar to pin Kluddra as a standalone desktop window in your Start Menu and Taskbar with automatic offline IndexedDB caching.
 
 ### Self-Hosted Server (`ghcr.io/fraggelabs/kluddra-server`)
 Multi-arch (`linux/amd64` + `linux/arm64`) distroless non-root Docker image published on **GitHub Container Registry**:
@@ -161,14 +178,16 @@ docker compose logs kluddra
 flowchart LR
     Phone["Android Phone<br/>Room + FTS4 · Keystore AES-256"] -->|Optional HTTPS Sync| Proxy["Reverse Proxy<br/>Synology / Caddy / Nginx"]
     Tablet["Android Tablet<br/>Adaptive Dual-Pane UI"] -->|Optional HTTPS Sync| Proxy
-    Proxy -->|127.0.0.1:8420| Server["Kluddra Server<br/>Go · Distroless Non-Root"]
+    Desktop["Windows 11 / Desktop<br/>Built-in Web App & PWA · IndexedDB"] -->|Same-Origin HTTPS / LAN| Proxy
+    Proxy -->|127.0.0.1:8420| Server["Kluddra Server<br/>Go · Distroless + Embedded Web UI"]
     Server --> DB[("SQLite WAL<br/>+ Automated Hot Backups")]
 ```
 
 | Layer | Stack & Highlights |
 | :--- | :--- |
 | **Android App** (`android/`) | Kotlin, Jetpack Compose, Material 3 Expressive (`1.5.0`), Material 3 Adaptive (`1.2.0`), Room (`FTS4`), DataStore, Android Keystore `AES-256-GCM`, Ktor |
-| **Server** (`server/`) | Go + SQLite (`WAL`), Argon2id passwords, rotating refresh tokens with reuse detection, rate limiting, `distroless:nonroot` (`read_only`, `cap_drop: ALL`) |
+| **Web App / PWA** (`web/`) | React 19, TypeScript, Vite, IndexedDB offline cache + outbox delta sync, Service Worker app shell, `HttpOnly` SameSite=Strict cookie auth, zero external CDNs |
+| **Server** (`server/`) | Go + SQLite (`WAL`), `//go:embed` Web UI, Argon2id passwords, rotating refresh tokens with reuse detection, rate limiting, `distroless:nonroot` (`read_only`, `cap_drop: ALL`) |
 | **Brand & PWA Icons** (`docs/brand/`) | Material 3 Expressive Cookie vector SVG (`kluddra-icon.svg`) + Android/iOS PWA icon pack (`apple-touch-icon.png`, `icon-maskable-512.png`, `site.webmanifest`) |
 
 ---

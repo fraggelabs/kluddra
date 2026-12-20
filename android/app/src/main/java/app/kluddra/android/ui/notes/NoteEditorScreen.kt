@@ -1,15 +1,21 @@
 package app.kluddra.android.ui.notes
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,13 +54,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardHide
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Check
@@ -63,8 +70,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
@@ -135,9 +141,9 @@ fun NoteEditorScreen(
     onTitleChange: (String) -> Unit,
     onBlockFocused: (Int) -> Unit,
     onBlockTextChange: (Int, String) -> Unit,
-    onBlockBackspaceWhenEmpty: (Int) -> Unit,
+    onBlockBackspaceAtStart: (Int) -> Unit,
     onToggleBlockCheckbox: (Int) -> Unit,
-    onToggleListType: (NoteBlockType) -> Unit,
+    onToggleListType: (NoteBlockType, Int) -> Unit,
     onSelectColor: (NoteColor) -> Unit,
     onTogglePin: () -> Unit,
     onToggleReadOnly: () -> Unit,
@@ -154,6 +160,7 @@ fun NoteEditorScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val scrollState = rememberScrollState()
     val shareTitle = stringResource(R.string.share_chooser_title)
+    val copiedToastText = stringResource(R.string.note_copied_toast)
     val darkTheme = LocalKluddraDarkTheme.current
     val semantics = LocalKluddraSemantics.current
     val noteColor = NoteColor.fromKey(state.colorKey)
@@ -231,7 +238,12 @@ fun NoteEditorScreen(
         if (state.isLoaded && !state.isReadOnly && state.focusRequestCounter > 0 && state.blocks.isNotEmpty()) {
             allowBodyFocus = true
             val targetIdx = state.focusedBlockIndex.coerceIn(0, state.blocks.lastIndex)
-            val targetUid = state.blocks[targetIdx].uid
+            val targetBlock = state.blocks[targetIdx]
+            val targetUid = targetBlock.uid
+            state.pendingCursorOffset?.let { offset ->
+                val clamped = offset.coerceIn(0, targetBlock.text.length)
+                fieldValues[targetUid] = TextFieldValue(targetBlock.text, TextRange(clamped))
+            }
             if (state.isNewNote && state.focusRequestCounter == 1) {
                 delay(120L)
             }
@@ -341,13 +353,44 @@ fun NoteEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Subtle color dot reflecting this note's card color
-                        Box(
+                        // Tappable color swatch button right in the top bar (opens anchored palette)
+                        IconButton(
+                            onClick = {
+                                if (!state.isReadOnly) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showColorPicker = !showColorPicker
+                                }
+                            },
+                            enabled = !state.isReadOnly,
                             modifier = Modifier
-                                .size(12.dp)
-                                .clip(CircleShape)
-                                .background(noteColor.swatch(darkTheme))
-                        )
+                                .size(38.dp)
+                                .onGloballyPositioned { paletteButtonBounds = it.boundsInRoot() }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(noteColor.swatch(darkTheme))
+                                    .border(
+                                        width = if (showColorPicker) 2.dp else 1.dp,
+                                        color = if (showColorPicker) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                        },
+                                        shape = CircleShape
+                                    )
+                            ) {
+                                // Invisible Icon carries accessibility & test contentDescription
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(R.string.action_note_color),
+                                    tint = androidx.compose.ui.graphics.Color.Transparent,
+                                    modifier = Modifier.size(1.dp)
+                                )
+                            }
+                        }
                         if (state.isReadOnly) {
                             Surface(
                                 color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -422,6 +465,23 @@ fun NoteEditorScreen(
                         onClick = {
                             val content = shareTextProvider()
                             if (content.isNotBlank()) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(state.effectiveTitleForSave, content))
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                Toast.makeText(context, copiedToastText, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = stringResource(R.string.action_copy_all),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val content = shareTextProvider()
+                            if (content.isNotBlank()) {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, content)
@@ -457,20 +517,26 @@ fun NoteEditorScreen(
             )
         }
     ) { innerPadding ->
-        Box(
+        val imeVisible = WindowInsets.isImeVisible
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
         ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 22.dp)
-                    .widthIn(max = 720.dp)
-                    .align(Alignment.TopCenter)
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 22.dp)
+                        .widthIn(max = 720.dp)
+                        .align(Alignment.TopCenter)
+                ) {
                 AnimatedVisibility(
                     visible = state.isConflictCopy,
                     enter = fadeIn(),
@@ -635,7 +701,7 @@ fun NoteEditorScreen(
                                 val last = state.blocks.lastOrNull() ?: return@clickable
                                 focusRequesters[last.uid]?.let { runCatching { it.requestFocus() } }
                             }
-                            .padding(bottom = 140.dp)
+                            .padding(bottom = 48.dp)
                     ) {
                         var runningOrdinal = 0
                         state.blocks.forEachIndexed { idx, block ->
@@ -653,12 +719,17 @@ fun NoteEditorScreen(
                                 val tfValue = if (storedVal != null && storedVal.text == block.text) {
                                     storedVal
                                 } else {
-                                    TextFieldValue(block.text, TextRange(block.text.length)).also {
+                                    val defaultCursor = state.pendingCursorOffset
+                                        ?.takeIf { idx == state.focusedBlockIndex }
+                                        ?.coerceIn(0, block.text.length)
+                                        ?: block.text.length
+                                    TextFieldValue(block.text, TextRange(defaultCursor)).also {
                                         fieldValues[block.uid] = it
                                     }
                                 }
                                 NoteBlockRow(
                                     block = block,
+                                    needsStartBackspaceSentinel = idx > 0 || block.type != NoteBlockType.PARAGRAPH,
                                     numberedOrdinal = ordinal,
                                     showEmptyHint = idx == 0 && state.blocks.size == 1 && block.text.isEmpty(),
                                     tfValue = tfValue,
@@ -690,53 +761,33 @@ fun NoteEditorScreen(
                                         }
                                     },
                                     onFocused = { onBlockFocused(idx) },
-                                    onBackspaceWhenEmpty = { onBlockBackspaceWhenEmpty(idx) }
+                                    onBackspaceAtStart = { onBlockBackspaceAtStart(idx) }
                                 )
                             }
                         }
                     }
                 }
-            }
-
-            // Bottom floating controls: Color swatch tray + Material 3 Expressive HorizontalFloatingToolbar
-            // In compact-height phone landscape while typing, hide the floating bar so the full
-            // ~140dp viewport above the keyboard stays unobstructed for the title and text.
-            val imeVisible = WindowInsets.isImeVisible
-            val showFloatingControls = !(collapseTopBarOnScroll && imeVisible)
-            LaunchedEffect(showFloatingControls) {
-                if (!showFloatingControls && showColorPicker) {
-                    showColorPicker = false
                 }
-            }
-            AnimatedVisibility(
-                visible = showFloatingControls,
-                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.94f, animationSpec = tween(160)),
-                exit = fadeOut(tween(100)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 14.dp)
-            ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                AnimatedVisibility(
+
+                // Anchored Color Picker Popover right below the TopAppBar swatch button
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showColorPicker && !state.isReadOnly,
                     enter = fadeIn(animationSpec = tween(150)) + scaleIn(
                         initialScale = 0.92f,
-                        transformOrigin = TransformOrigin(0.5f, 1f),
+                        transformOrigin = TransformOrigin(0.15f, 0f),
                         animationSpec = tween(160)
                     ),
                     exit = fadeOut(animationSpec = tween(120)) + scaleOut(
                         targetScale = 0.92f,
-                        transformOrigin = TransformOrigin(0.5f, 1f),
+                        transformOrigin = TransformOrigin(0.15f, 0f),
                         animationSpec = tween(120)
-                    )
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 4.dp)
                 ) {
-                    // Transparent outer padding prevents clipping of the drop shadow during animation.
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        val pickerShape = RoundedCornerShape(28.dp)
+                    Box(modifier = Modifier.padding(6.dp)) {
+                        val pickerShape = RoundedCornerShape(26.dp)
                         Surface(
                             color = if (darkTheme) {
                                 MaterialTheme.colorScheme.surfaceContainerHighest
@@ -800,124 +851,152 @@ fun NoteEditorScreen(
                         }
                     }
                 }
+            }
 
-                HorizontalFloatingToolbar(
-                    expanded = true,
-                    colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
-                        toolbarContainerColor = if (darkTheme) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLowest
-                        },
-                        toolbarContentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    modifier = Modifier
-                        .kluddraCardShadow(
-                            elevation = if (darkTheme) 12.dp else 7.dp,
-                            shape = CircleShape
-                        )
-                        .border(
-                            border = kluddraRaisedBorder(isColoredSurface = false),
-                            shape = CircleShape
-                        )
-                ) {
-                    if (state.isReadOnly) {
-                        FilledTonalButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onToggleReadOnly()
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LockOpen,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(stringResource(R.string.action_unlock))
-                        }
+            // Docked bottom bar (physically BELOW the scroll area, never overlaps text!):
+            // - While editing with keyboard open: compact formatting strip (Bold, Checklist, Numbered, Hide Keyboard)
+            // - While read-only: clean docked Unlock button
+            // - While reading an unlocked note (keyboard hidden): completely hidden -> 100% unobstructed reading!
+            AnimatedVisibility(
+                visible = state.isReadOnly || (imeVisible && !collapseTopBarOnScroll),
+                enter = fadeIn(tween(130)) + expandVertically(animationSpec = tween(150)),
+                exit = fadeOut(tween(100)) + shrinkVertically(animationSpec = tween(120))
+            ) {
+                Surface(
+                    color = if (darkTheme) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
                     } else {
-                        IconToggleButton(
-                            checked = isBoldButtonActive,
-                            onCheckedChange = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                applyBoldToFocusedBlock()
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (!imeVisible) Modifier.navigationBarsPadding() else Modifier)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        )
+                        if (state.isReadOnly) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleReadOnly()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.LockOpen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.size(8.dp))
+                                    Text(stringResource(R.string.action_unlock))
+                                }
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FormatBold,
-                                contentDescription = stringResource(R.string.format_bold),
-                                tint = if (isBoldButtonActive) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    IconToggleButton(
+                                        checked = isBoldButtonActive,
+                                        onCheckedChange = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            applyBoldToFocusedBlock()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.FormatBold,
+                                            contentDescription = stringResource(R.string.format_bold),
+                                            tint = if (isBoldButtonActive) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    }
 
-                        IconToggleButton(
-                            checked = focusedBlock?.type == NoteBlockType.CHECKBOX,
-                            onCheckedChange = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleListType(NoteBlockType.CHECKBOX)
+                                    IconToggleButton(
+                                        checked = focusedBlock?.type == NoteBlockType.CHECKBOX,
+                                        onCheckedChange = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val cursor = focusedFieldVal?.selection?.start ?: -1
+                                            onToggleListType(NoteBlockType.CHECKBOX, cursor)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CheckBox,
+                                            contentDescription = stringResource(R.string.format_checklist),
+                                            tint = if (focusedBlock?.type == NoteBlockType.CHECKBOX) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    }
+
+                                    IconToggleButton(
+                                        checked = focusedBlock?.type == NoteBlockType.NUMBERED,
+                                        onCheckedChange = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val cursor = focusedFieldVal?.selection?.start ?: -1
+                                            onToggleListType(NoteBlockType.NUMBERED, cursor)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.FormatListNumbered,
+                                            contentDescription = stringResource(R.string.format_numbered_list),
+                                            tint = if (focusedBlock?.type == NoteBlockType.NUMBERED) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.KeyboardHide,
+                                        contentDescription = "Hide keyboard",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CheckBox,
-                                contentDescription = stringResource(R.string.format_checklist),
-                                tint = if (focusedBlock?.type == NoteBlockType.CHECKBOX) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-
-                        IconToggleButton(
-                            checked = focusedBlock?.type == NoteBlockType.NUMBERED,
-                            onCheckedChange = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleListType(NoteBlockType.NUMBERED)
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FormatListNumbered,
-                                contentDescription = stringResource(R.string.format_numbered_list),
-                                tint = if (focusedBlock?.type == NoteBlockType.NUMBERED) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-
-                        IconToggleButton(
-                            checked = showColorPicker,
-                            onCheckedChange = { showColorPicker = !showColorPicker },
-                            modifier = Modifier.onGloballyPositioned { paletteButtonBounds = it.boundsInRoot() }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Palette,
-                                contentDescription = stringResource(R.string.action_note_color),
-                                tint = if (showColorPicker) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                }
-                            )
                         }
                     }
                 }
-            }
             }
         }
     }
     }
 }
 
+private const val BACKSPACE_SENTINEL = "\u200B"
+
 @Composable
 private fun NoteBlockRow(
     block: NoteBlock,
+    needsStartBackspaceSentinel: Boolean,
     numberedOrdinal: Int,
     showEmptyHint: Boolean,
     tfValue: TextFieldValue,
@@ -927,9 +1006,22 @@ private fun NoteBlockRow(
     onToggleCheckbox: () -> Unit,
     onValueChange: (TextFieldValue) -> Unit,
     onFocused: () -> Unit,
-    onBackspaceWhenEmpty: () -> Unit
+    onBackspaceAtStart: () -> Unit
 ) {
     val semantics = LocalKluddraSemantics.current
+    // Zero-width sentinel inserted ONLY when cursor is collapsed at position 0 of a block that can
+    // convert/merge upward on Backspace. This guarantees Android soft keyboards (Samsung Keyboard,
+    // Gboard, SwiftKey) ALWAYS fire onValueChange when Backspace is pressed at start of line,
+    // while keeping clipboard Copy/Paste 100% free of zero-width characters when selecting text.
+    val useSentinel = needsStartBackspaceSentinel && tfValue.selection.collapsed && tfValue.selection.start == 0
+    val displayValue = if (useSentinel) {
+        TextFieldValue(
+            text = BACKSPACE_SENTINEL + tfValue.text,
+            selection = TextRange(1)
+        )
+    } else {
+        tfValue
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
@@ -984,8 +1076,29 @@ private fun NoteBlockRow(
                 )
             }
             BasicTextField(
-                value = tfValue,
-                onValueChange = onValueChange,
+                value = displayValue,
+                onValueChange = { raw ->
+                    if (useSentinel) {
+                        if (!raw.text.startsWith(BACKSPACE_SENTINEL)) {
+                            // Soft keyboard deleted the leading sentinel -> Backspace at start of line!
+                            onBackspaceAtStart()
+                            return@BasicTextField
+                        }
+                        val cleanText = raw.text.removePrefix(BACKSPACE_SENTINEL)
+                        val start = (raw.selection.start - 1).coerceIn(0, cleanText.length)
+                        val end = (raw.selection.end - 1).coerceIn(0, cleanText.length)
+                        onValueChange(TextFieldValue(cleanText, TextRange(start, end)))
+                    } else {
+                        val cleaned = raw.text.replace(BACKSPACE_SENTINEL, "")
+                        if (cleaned.length != raw.text.length) {
+                            val s = raw.selection.start.coerceIn(0, cleaned.length)
+                            val e = raw.selection.end.coerceIn(0, cleaned.length)
+                            onValueChange(TextFieldValue(cleaned, TextRange(s, e)))
+                        } else {
+                            onValueChange(raw)
+                        }
+                    }
+                },
                 visualTransformation = boldVisualTransformation,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = if (block.type == NoteBlockType.CHECKBOX && block.isChecked) {
@@ -1013,9 +1126,11 @@ private fun NoteBlockRow(
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown &&
                             event.key == Key.Backspace &&
-                            block.text.isEmpty()
+                            needsStartBackspaceSentinel &&
+                            tfValue.selection.collapsed &&
+                            tfValue.selection.start == 0
                         ) {
-                            onBackspaceWhenEmpty()
+                            onBackspaceAtStart()
                             true
                         } else {
                             false

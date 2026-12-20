@@ -278,3 +278,54 @@ func TestNoteColorWhitelistAcceptsAllTenColors(t *testing.T) {
 		t.Fatalf("expected unknown color to normalize to empty string, got %+v err=%v", res, err)
 	}
 }
+
+func TestSameBatchColorAndUpsertDoesNotCreateConflictCopy(t *testing.T) {
+	_, svc, user := setupSyncEnv(t)
+	ctx := context.Background()
+
+	created, err := svc.CreateNote(ctx, user.ID, "", "Groceries", "Initial line", "lavender", false, false)
+	if err != nil {
+		t.Fatalf("create note: %v", err)
+	}
+
+	// Simulate a single client queuing set_color AND upsert with the same base_version in one batch.
+	res, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Galaxy S25",
+		Mutations: []model.SyncMutation{
+			{
+				MutationID:  id.NewUUIDv7(),
+				Entity:      "note",
+				Op:          "set_color",
+				EntityID:    created.ID,
+				BaseVersion: created.Version,
+				Payload:     mustRaw(t, map[string]any{"color": "mint"}),
+			},
+			{
+				MutationID:  id.NewUUIDv7(),
+				Entity:      "note",
+				Op:          "upsert",
+				EntityID:    created.ID,
+				BaseVersion: created.Version,
+				Payload:     mustRaw(t, map[string]any{"title": "Groceries", "body": "Initial line\nSecond line", "color": "mint"}),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("push batch: %v", err)
+	}
+	if len(res.Results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(res.Results))
+	}
+	for i, r := range res.Results {
+		if r.Status != "applied" || r.ConflictCopy != nil {
+			t.Fatalf("mutation %d unexpectedly conflicted: status=%s conflict=%+v", i, r.Status, r.ConflictCopy)
+		}
+	}
+	notes, err := svc.ListNotes(ctx, user.ID, false)
+	if err != nil {
+		t.Fatalf("list notes: %v", err)
+	}
+	if len(notes) != 1 || notes[0].Body != "Initial line\nSecond line" || notes[0].Color != "mint" {
+		t.Fatalf("expected single updated note with no conflict copy, got %+v", notes)
+	}
+}

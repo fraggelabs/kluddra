@@ -75,13 +75,14 @@ func (s *Service) Push(ctx context.Context, userID string, req model.SyncPushReq
 	device = truncateRunes(device, 40)
 
 	var (
-		results    = make([]model.SyncMutationResult, 0, len(req.Mutations))
-		currentSeq int64
+		results             = make([]model.SyncMutationResult, 0, len(req.Mutations))
+		currentSeq          int64
+		batchInitialVersion = make(map[string]int64)
 	)
 
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		for _, mut := range req.Mutations {
-			res, err := s.applyMutationTx(ctx, tx, userID, device, mut)
+			res, err := s.applyMutationTx(ctx, tx, userID, device, mut, batchInitialVersion)
 			if err != nil {
 				return err
 			}
@@ -447,7 +448,7 @@ type shoppingUpsertPayload struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
-func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation) (model.SyncMutationResult, error) {
+func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation, batchInitialVersion map[string]int64) (model.SyncMutationResult, error) {
 	if !id.IsValidUUID(mut.MutationID) || !id.IsValidUUID(mut.EntityID) {
 		return model.SyncMutationResult{
 			MutationID:   mut.MutationID,
@@ -477,7 +478,7 @@ func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, devic
 	var res model.SyncMutationResult
 	switch mut.Entity {
 	case "note":
-		res, err = s.applyNoteMutationTx(ctx, tx, userID, device, mut)
+		res, err = s.applyNoteMutationTx(ctx, tx, userID, device, mut, batchInitialVersion)
 	case "shopping_item":
 		res, err = s.applyShoppingMutationTx(ctx, tx, userID, mut)
 	default:
@@ -509,12 +510,17 @@ func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, devic
 	return res, nil
 }
 
-func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation) (model.SyncMutationResult, error) {
+func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation, batchInitialVersion map[string]int64) (model.SyncMutationResult, error) {
 	now := time.Now().UnixMilli()
 	existing, loadErr := s.loadNoteTx(ctx, tx, userID, mut.EntityID)
 	exists := loadErr == nil
 	if loadErr != nil && !errors.Is(loadErr, ErrNotFound) {
 		return model.SyncMutationResult{}, loadErr
+	}
+	if exists {
+		if _, seen := batchInitialVersion[existing.ID]; !seen {
+			batchInitialVersion[existing.ID] = existing.Version
+		}
 	}
 
 	switch mut.Op {
@@ -609,7 +615,11 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 			}, nil
 		}
 
-		if mut.BaseVersion > 0 && mut.BaseVersion < existing.Version && contentDiffers {
+		conflictCheckVersion := existing.Version
+		if initialVer, ok := batchInitialVersion[existing.ID]; ok {
+			conflictCheckVersion = initialVer
+		}
+		if mut.BaseVersion > 0 && mut.BaseVersion < conflictCheckVersion && contentDiffers {
 			copyNote, err := s.createConflictCopyTx(ctx, tx, userID, existing, p.Title, p.Body, device, now)
 			if err != nil {
 				return model.SyncMutationResult{}, err

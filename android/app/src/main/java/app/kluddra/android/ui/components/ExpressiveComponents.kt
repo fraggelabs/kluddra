@@ -924,9 +924,10 @@ fun NoteCard(
     val ringColor = MaterialTheme.colorScheme.primary
     val border = kluddraNoteCardBorder(palette)
 
-    // Dynamic height driven by actual note length: short notes stay compact, longer notes grow naturally tall!
-    val maxPreviewBlocks = if (isCompactGrid) 12 else 6
-    val maxParagraphLines = if (isCompactGrid) 10 else 5
+    // Keep overview note cards crisp and scannable so long notes never hog the entire screen.
+    val maxPreviewBlocks = if (isCompactGrid) 5 else 4
+    val maxParagraphLines = if (isCompactGrid) 4 else 3
+    val maxListItemLines = if (isCompactGrid) 1 else 2
     val minCardHeight = 72.dp
 
     // Fast-path memoized preview parsing: stops scanning after maxPreviewBlocks and pre-renders
@@ -1087,7 +1088,7 @@ fun NoteCard(
                                             textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
                                         ),
                                         color = if (block.isChecked) secondaryColor.copy(alpha = 0.7f) else secondaryColor,
-                                        maxLines = 2,
+                                        maxLines = maxListItemLines,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1103,7 +1104,7 @@ fun NoteCard(
                                         text = block.renderedText,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = secondaryColor,
-                                        maxLines = 2,
+                                        maxLines = maxListItemLines,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }

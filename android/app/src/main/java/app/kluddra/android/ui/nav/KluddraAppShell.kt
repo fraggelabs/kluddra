@@ -394,7 +394,7 @@ fun KluddraAppShell(
                                     onTitleChange = editorVm::onTitleChange,
                                     onBlockFocused = editorVm::onBlockFocused,
                                     onBlockTextChange = editorVm::onBlockTextChange,
-                                    onBlockBackspaceWhenEmpty = editorVm::onBlockBackspaceWhenEmpty,
+                                    onBlockBackspaceAtStart = editorVm::onBlockBackspaceAtStart,
                                     onToggleBlockCheckbox = editorVm::toggleBlockCheckbox,
                                     onToggleListType = editorVm::toggleListTypeOnFocusedBlock,
                                     onSelectColor = editorVm::setColor,

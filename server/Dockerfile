@@ -1,15 +1,27 @@
 # syntax=docker/dockerfile:1
 
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
+WORKDIR /web
+
+COPY web/package.json web/package-lock.json* ./
+RUN npm ci --no-audit --no-fund
+
+COPY web/ ./
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 WORKDIR /src
 
-COPY go.mod go.sum* ./
+COPY server/go.mod server/go.sum* ./
 RUN go mod download
 
-COPY . .
+COPY server/ ./
+RUN rm -rf ./internal/webui/dist
+COPY --from=web-builder /web/dist ./internal/webui/dist
+
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
-ARG VERSION=1.0.0
+ARG VERSION=1.1.0
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath \
@@ -19,7 +31,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 LABEL org.opencontainers.image.title="Kluddra Server"
-LABEL org.opencontainers.image.description="Self-hosted notes, beautifully simple"
+LABEL org.opencontainers.image.description="Self-hosted notes & embedded Web App / PWA, beautifully simple"
 LABEL org.opencontainers.image.source="https://github.com/fraggelabs/kluddra"
 
 COPY --from=builder /out/kluddra /kluddra

@@ -153,15 +153,30 @@ class SyncEngine(
             )
 
             db.withTransaction {
-                val handledIds = mutableListOf<String>()
-                for (res in response.results) {
-                    handledIds.add(res.mutationId)
-                    res.note?.let { noteDao.upsert(it.toEntity()) }
-                    res.conflictCopy?.let { noteDao.upsert(it.toEntity()) }
-                    res.shoppingItem?.let { shoppingDao.upsert(it.toEntity()) }
-                }
+                val handledIds = response.results.map { it.mutationId }
                 if (handledIds.isNotEmpty()) {
                     syncDao.deleteMutations(handledIds)
+                }
+                for (res in response.results) {
+                    res.note?.let { serverNote ->
+                        // Advance baseVersion on any newer edits queued while this push was in flight
+                        // so sequential typing on the same device NEVER triggers false conflict copies.
+                        syncDao.advanceBaseVersion("note", serverNote.id, serverNote.version)
+                        if (syncDao.countPendingForEntity("note", serverNote.id) == 0) {
+                            noteDao.upsert(serverNote.toEntity())
+                        } else {
+                            noteDao.updateSyncMetadataOnly(serverNote.id, serverNote.version, serverNote.serverSeq)
+                        }
+                    }
+                    res.conflictCopy?.let { noteDao.upsert(it.toEntity()) }
+                    res.shoppingItem?.let { serverItem ->
+                        syncDao.advanceBaseVersion("shopping_item", serverItem.id, serverItem.version)
+                        if (syncDao.countPendingForEntity("shopping_item", serverItem.id) == 0) {
+                            shoppingDao.upsert(serverItem.toEntity())
+                        } else {
+                            shoppingDao.updateSyncMetadataOnly(serverItem.id, serverItem.version, serverItem.serverSeq)
+                        }
+                    }
                 }
             }
         }

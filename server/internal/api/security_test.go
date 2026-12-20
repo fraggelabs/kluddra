@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -299,4 +300,136 @@ func TestPersistentLoginLockoutSurvivesRestartAndRevokeOtherSessions(t *testing.
 	checkAuth(s2.AccessToken, http.StatusUnauthorized, "alice revoked s2")
 	checkAuth(s3.AccessToken, http.StatusUnauthorized, "alice revoked s3")
 	checkAuth(bobSession.AccessToken, http.StatusOK, "bob untouched session")
+}
+
+func TestWebUIEmbeddingAndCookieAuthRotation(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg := config.Config{
+		DataDir:           dir,
+		AccessTokenTTL:    15 * time.Minute,
+		RefreshTokenTTL:   24 * time.Hour,
+		Argon2MemoryKB:    32768,
+		Argon2Time:        2,
+		Argon2Parallelism: 1,
+		MaxSyncBodyBytes:  1 << 20,
+		MaxNoteBodyBytes:  256 << 10,
+		MaxNoteTitleLen:   300,
+		MaxItemTextLen:    300,
+		TrustedProxies:    []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+	}
+
+	store, err := db.Open(ctx, dir, nil)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer store.CheckpointAndClose()
+
+	authSvc, err := auth.NewService(ctx, store, cfg)
+	if err != nil {
+		t.Fatalf("auth init: %v", err)
+	}
+	if _, err := authSvc.CreateUser(ctx, "webuser", "StrongPass123!", true); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	syncSvc := kluddrasync.NewService(store, cfg)
+	srv := api.NewServer(cfg, store, authSvc, syncSvc, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Root & SPA route serve HTML with strict SPA CSP, while unknown /api/ returns JSON 404
+	for _, p := range []string{"/", "/shopping", "/notes/019ab340-0000-7000-8000-000000000001"} {
+		resp, err := http.Get(ts.URL + p)
+		if err != nil {
+			t.Fatalf("GET %s: %v", p, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", p, resp.StatusCode)
+		}
+		if !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+			t.Fatalf("GET %s expected text/html, got %q", p, resp.Header.Get("Content-Type"))
+		}
+		if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "default-src 'self'") {
+			t.Fatalf("GET %s expected SPA CSP, got %q", p, resp.Header.Get("Content-Security-Policy"))
+		}
+		if !strings.Contains(string(body), "Kluddra") {
+			t.Fatalf("GET %s body missing Kluddra title", p)
+		}
+	}
+
+	api404, err := http.Get(ts.URL + "/api/v1/does-not-exist")
+	if err != nil {
+		t.Fatalf("GET unknown api: %v", err)
+	}
+	_ = api404.Body.Close()
+	if api404.StatusCode != http.StatusNotFound || !strings.Contains(api404.Header.Get("Content-Type"), "application/json") {
+		t.Fatalf("expected JSON 404 for unknown /api/ route, got %d ct=%q", api404.StatusCode, api404.Header.Get("Content-Type"))
+	}
+
+	// 2. Cookie-mode login sets HttpOnly SameSite=Strict refresh cookie and omits refresh_token from JSON
+	loginReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/login", bytes.NewReader([]byte(`{"username":"webuser","password":"StrongPass123!","device_name":"Windows 11 Edge"}`)))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.Header.Set("X-Kluddra-Auth-Mode", "cookie")
+	loginResp, err := http.DefaultClient.Do(loginReq)
+	if err != nil {
+		t.Fatalf("cookie login: %v", err)
+	}
+	var loginData model.AuthTokensResponse
+	_ = json.NewDecoder(loginResp.Body).Decode(&loginData)
+	_ = loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("cookie login expected 200, got %d", loginResp.StatusCode)
+	}
+	if loginData.AccessToken == "" || loginData.RefreshToken != "" {
+		t.Fatalf("cookie login must return access_token and omit refresh_token from JSON")
+	}
+	var cookie1 *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == "kluddra_refresh" {
+			cookie1 = c
+		}
+	}
+	if cookie1 == nil || cookie1.Value == "" || !cookie1.HttpOnly || cookie1.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("expected HttpOnly SameSite=Strict kluddra_refresh cookie, got %+v", cookie1)
+	}
+
+	// 3. Cookie-mode refresh rotates cookie without JSON refresh_token
+	refReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/refresh", bytes.NewReader([]byte(`{"device_name":"Windows 11 Edge"}`)))
+	refReq.Header.Set("Content-Type", "application/json")
+	refReq.Header.Set("X-Kluddra-Auth-Mode", "cookie")
+	refReq.AddCookie(cookie1)
+	refResp, err := http.DefaultClient.Do(refReq)
+	if err != nil {
+		t.Fatalf("cookie refresh: %v", err)
+	}
+	var refData model.AuthTokensResponse
+	_ = json.NewDecoder(refResp.Body).Decode(&refData)
+	_ = refResp.Body.Close()
+	if refResp.StatusCode != http.StatusOK || refData.AccessToken == "" || refData.RefreshToken != "" {
+		t.Fatalf("cookie refresh failed: status=%d data=%+v", refResp.StatusCode, refData)
+	}
+	var cookie2 *http.Cookie
+	for _, c := range refResp.Cookies() {
+		if c.Name == "kluddra_refresh" {
+			cookie2 = c
+		}
+	}
+	if cookie2 == nil || cookie2.Value == "" || cookie2.Value == cookie1.Value {
+		t.Fatalf("expected rotated kluddra_refresh cookie, got %+v", cookie2)
+	}
+
+	// 4. Replaying old cookie1 triggers TOKEN_REUSED (401) and clears cookie
+	replayReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/auth/refresh", nil)
+	replayReq.Header.Set("X-Kluddra-Auth-Mode", "cookie")
+	replayReq.AddCookie(cookie1)
+	replayResp, err := http.DefaultClient.Do(replayReq)
+	if err != nil {
+		t.Fatalf("replay refresh: %v", err)
+	}
+	_ = replayResp.Body.Close()
+	if replayResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on replayed refresh cookie, got %d", replayResp.StatusCode)
+	}
 }

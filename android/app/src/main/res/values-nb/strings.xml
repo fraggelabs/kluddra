@@ -171,4 +171,6 @@
     <string name="date_yesterday">I går</string>
     <string name="editor_meta_edited_created">Endret %1$s · Opprettet %2$s</string>
     <string name="editor_meta_created">Opprettet %1$s</string>
+    <string name="action_copy_all">Kopier hele notatet</string>
+    <string name="note_copied_toast">Notat kopiert</string>
 </resources>

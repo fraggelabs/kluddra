@@ -35,3 +35,9 @@ android/.cxx/
 # Deploy runtime data
 deploy/data/
 .env
+
+# Web App / PWA build artifacts
+web/node_modules/
+web/dist/
+server/internal/webui/dist/*
+!server/internal/webui/dist/index.html

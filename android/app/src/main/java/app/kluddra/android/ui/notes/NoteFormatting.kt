@@ -81,6 +81,36 @@ object NoteFormatting {
         }
     }
 
+    /**
+     * Parses body for the interactive editor: merges consecutive PARAGRAPH lines into a single
+     * multi-line PARAGRAPH block so native Android Select All & cross-line drag selection work
+     * seamlessly across entire plain-text notes, while keeping CHECKBOX & NUMBERED rows interactive.
+     */
+    fun parseEditorBlocks(body: String): List<NoteBlock> {
+        val raw = parseBlocks(body)
+        return mergeAdjacentParagraphs(raw)
+    }
+
+    fun mergeAdjacentParagraphs(blocks: List<NoteBlock>): List<NoteBlock> {
+        if (blocks.isEmpty()) {
+            return listOf(NoteBlock(uid = "b0", type = NoteBlockType.PARAGRAPH, text = ""))
+        }
+        val merged = ArrayList<NoteBlock>(blocks.size)
+        for (block in blocks) {
+            val prev = merged.lastOrNull()
+            if (block.type == NoteBlockType.PARAGRAPH && prev != null && prev.type == NoteBlockType.PARAGRAPH) {
+                merged[merged.lastIndex] = prev.copy(text = "${prev.text}\n${block.text}")
+            } else {
+                merged.add(block)
+            }
+        }
+        return merged
+    }
+
+    fun isListPrefixLine(line: String): Boolean {
+        return CHECKBOX_CHECKED.matches(line) || CHECKBOX_UNCHECKED.matches(line) || NUMBERED.matches(line)
+    }
+
     fun serializeBlocks(blocks: List<NoteBlock>): String {
         var numberCounter = 0
         return blocks.joinToString("\n") { block ->
