@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,9 +41,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -342,7 +343,10 @@ fun NoteEditorScreen(
                 }
             ),
         containerColor = editorBackground,
-        contentWindowInsets = WindowInsets.systemBars,
+        // Keep bottom inset out of Scaffold innerPadding so imePadding() sits 0dp flush on the
+        // keyboard (no double navigation-bar gap below the docked formatting bar).
+        contentWindowInsets = WindowInsets.statusBars.only(WindowInsetsSides.Top)
+            .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
         topBar = {
             TopAppBar(
                 scrollBehavior = if (collapseTopBarOnScroll) topBarScrollBehavior else null,
@@ -522,6 +526,7 @@ fun NoteEditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
                 .imePadding()
         ) {
             Box(
@@ -767,6 +772,10 @@ fun NoteEditorScreen(
                         }
                     }
                 }
+                Spacer(modifier = Modifier.height(24.dp))
+                if (!imeVisible && !state.isReadOnly) {
+                    Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                }
                 }
 
                 // Anchored Color Picker Popover right below the TopAppBar swatch button
@@ -869,11 +878,13 @@ fun NoteEditorScreen(
                         MaterialTheme.colorScheme.surfaceContainerLowest
                     },
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (!imeVisible) Modifier.navigationBarsPadding() else Modifier)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (!imeVisible) Modifier.navigationBarsPadding() else Modifier)
+                    ) {
                         HorizontalDivider(
                             thickness = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   deriveDisplayTitle,
+  extractNotePreview,
   formatSetupCodeInput,
   numberForIndex,
   parseBlocks,
   parseInlineBold,
   serializeBlocks,
+  splitIntoMasonryColumns,
   toggleBoldInRange,
 } from './noteFormatting';
 
@@ -60,5 +62,34 @@ describe('noteFormatting (Android NoteFormatting.kt parity)', () => {
   it('formats KLUD setup codes to uppercase with hyphens and leaves custom tokens untouched', () => {
     expect(formatSetupCodeInput('kludabcd1234efgh')).toBe('KLUD-ABCD-1234-EFGH');
     expect(formatSetupCodeInput('myCustomSecretToken')).toBe('myCustomSecretToken');
+  });
+
+  it('extracts preview blocks and accurately reports hasMoreBlocks', () => {
+    const short = extractNotePreview('Short', 'Line 1\nLine 2\nLine 3', 4);
+    expect(short.blocks).toHaveLength(3);
+    expect(short.hasMoreBlocks).toBe(false);
+
+    const exact = extractNotePreview('Exact', '1. One\n2. Two\n3. Three\n4. Four', 4);
+    expect(exact.blocks).toHaveLength(4);
+    expect(exact.hasMoreBlocks).toBe(false);
+
+    const long = extractNotePreview('Long', '1. One\n2. Two\n3. Three\n4. Four\n5. Five', 4);
+    expect(long.blocks).toHaveLength(4);
+    expect(long.hasMoreBlocks).toBe(true);
+  });
+
+  it('balances masonry columns by shortest column without dead vertical gaps', () => {
+    const items = [
+      { id: 'tall', title: 'Tall note', body: '1. Long item one\n2. Long item two\n3. Long item three\n4. Long item four\n5. Extra' },
+      { id: 'short1', title: 'Short 1', body: 'One line' },
+      { id: 'short2', title: 'Short 2', body: 'Another short line' },
+      { id: 'short3', title: 'Short 3', body: 'Third short line' },
+    ];
+    const [left, right] = splitIntoMasonryColumns(items, 'Untitled');
+    expect(left[0].id).toBe('tall');
+    expect(right[0].id).toBe('short1');
+    // Because right column is shorter after 'short1', 'short2' fills right underneath 'short1'!
+    expect(right[1].id).toBe('short2');
+    expect(left.length + right.length).toBe(4);
   });
 });

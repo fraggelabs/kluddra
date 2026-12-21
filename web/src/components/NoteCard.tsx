@@ -1,8 +1,9 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { CheckSquare, Lock, Pin, Square } from 'lucide-react';
 import {
   deriveDisplayTitle,
+  extractNotePreview,
   numberForIndex,
-  parseBlocks,
   parseInlineBold,
 } from '../lib/noteFormatting';
 import type { LocaleCode, Note } from '../types';
@@ -47,10 +48,29 @@ function BoldText({ text }: { text: string }) {
 
 export function NoteCard({ note, selected, locale, untitledLabel, onSelect }: NoteCardProps) {
   const displayTitle = deriveDisplayTitle(note.title, note.body, untitledLabel);
-  const hasExplicitTitle = note.title.trim().length > 0;
-  const blocks = parseBlocks(note.body)
-    .filter((b) => b.text.trim().length > 0 || b.type !== 'paragraph')
-    .slice(hasExplicitTitle ? 0 : 1, hasExplicitTitle ? 4 : 5);
+  const { blocks, hasMoreBlocks } = extractNotePreview(note.title, note.body, 4);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [isVisuallyClipped, setIsVisuallyClipped] = useState(false);
+
+  const lastBlockIsParagraph = blocks[blocks.length - 1]?.type === 'paragraph';
+
+  useLayoutEffect(() => {
+    const el = previewRef.current;
+    if (!el || hasMoreBlocks) {
+      setIsVisuallyClipped(false);
+      return;
+    }
+    const containerClipped = el.scrollHeight > el.clientHeight + 2;
+    const lastLineText = lastBlockIsParagraph
+      ? el.querySelector<HTMLElement>('.preview-line:last-child > span:last-child')
+      : null;
+    const lastLineClipped = lastLineText
+      ? lastLineText.scrollHeight > lastLineText.clientHeight + 2
+      : false;
+    setIsVisuallyClipped(containerClipped || lastLineClipped);
+  }, [note.body, note.title, hasMoreBlocks, lastBlockIsParagraph]);
+
+  const isTruncated = hasMoreBlocks || isVisuallyClipped;
 
   return (
     <button
@@ -78,9 +98,15 @@ export function NoteCard({ note, selected, locale, untitledLabel, onSelect }: No
       </div>
 
       {blocks.length > 0 && (
-        <div className="note-card-preview">
+        <div
+          ref={previewRef}
+          className={`note-card-preview${isTruncated ? ' is-truncated' : ''}`}
+        >
           {blocks.map((block, idx) => (
-            <div key={block.uid} className={`preview-line${block.isChecked ? ' checked' : ''}`}>
+            <div
+              key={block.uid}
+              className={`preview-line preview-line-${block.type}${block.isChecked ? ' checked' : ''}`}
+            >
               {block.type === 'checkbox' &&
                 (block.isChecked ? <CheckSquare size={14} /> : <Square size={14} />)}
               {block.type === 'numbered' && (

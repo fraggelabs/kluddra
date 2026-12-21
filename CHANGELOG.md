@@ -7,6 +7,18 @@ Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on G
 
 ---
 
+## [1.1.1] — 2026-12-21
+
+### Android
+- **Removed gap below docked keyboard formatting bar:** Stopped `NoteEditorScreen`'s `Scaffold` from double-applying bottom navigation bar insets beneath `.imePadding()`, so the docked formatting bar (`B`, checklist, numbered list, hide keyboard) now sits flush directly on top of the soft keyboard with 0 dp gap.
+- **Subtle bottom fade-out on truncated overview note cards:** `NoteCard` now detects both additional hidden lines (`hasMoreBlocks`) and visual text overflow on the last displayed block, gently fading the bottom edge into the card's pastel surface so users can immediately spot when a note holds more content.
+
+### Web App
+- **True 2-column staggered masonry layout in Notes Overview:** Replaced row-aligned CSS Grid with shortest-column masonry (`splitIntoMasonryColumns`), eliminating dead vertical space beneath shorter cards while preserving top-to-bottom sorted order.
+- **Subtle bottom fade-out on truncated overview note cards:** Added a CSP-safe CSS fade-out gradient on truncated note previews (matching Android) and expanded paragraph preview clamping to 4 lines.
+
+---
+
 ## [1.1.0] — 2026-12-20
 
 ### Android

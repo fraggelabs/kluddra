@@ -1,0 +1,4 @@
+Nyheter i 1.1.1:
+• Tog bort mellanrummet under verktygsraden så den ligger helt dikt an ovanför tangentbordet
+• Lade till en subtil uttoning längst ner på långa avkapade anteckningar i översikten
+• Webbappen: Äkta 2-kolumns masonry-layout utan dödyta mellan anteckningar + matchande uttoning

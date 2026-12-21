@@ -1,0 +1,4 @@
+What's new in 1.1.1:
+• Removed the bottom gap below the docked keyboard formatting bar so it sits flush on top of the keyboard
+• Added a subtle bottom fade-out gradient on truncated long notes in the overview
+• Web App: Replaced CSS Grid with a true 2-column masonry layout (zero dead vertical space) + matching card fade-out

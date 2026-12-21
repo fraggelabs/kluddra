@@ -930,10 +930,20 @@ fun NoteCard(
     val maxListItemLines = if (isCompactGrid) 1 else 2
     val minCardHeight = 72.dp
 
-    // Fast-path memoized preview parsing: stops scanning after maxPreviewBlocks and pre-renders
+    // Fast-path memoized preview parsing: stops scanning after maxPreviewBlocks + 1 and pre-renders
     // inline bold once per (body, maxPreviewBlocks) instead of running regexes on every scroll frame.
-    val previewBlocks = remember(note.body, maxPreviewBlocks) {
-        NoteFormatting.parsePreviewBlocks(note.body, maxPreviewBlocks)
+    val preview = remember(note.body, maxPreviewBlocks) {
+        NoteFormatting.parsePreview(note.body, maxPreviewBlocks)
+    }
+    val previewBlocks = preview.blocks
+    var lastBlockOverflowed by remember(note.id, note.body, isCompactGrid) { mutableStateOf(false) }
+    val showBottomFade = preview.hasMoreBlocks || lastBlockOverflowed
+    val previewFadeBrush = remember(containerColor) {
+        Brush.verticalGradient(
+            0.0f to containerColor.copy(alpha = 0f),
+            0.48f to containerColor.copy(alpha = 0.34f),
+            1.0f to containerColor.copy(alpha = 0.90f)
+        )
     }
 
     val cardDescription = remember(note.title, note.body, note.isPinned, note.isReadOnly) {
@@ -1064,61 +1074,102 @@ fun NoteCard(
             }
 
             if (previewBlocks.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    previewBlocks.forEach { block ->
-                        when (block.type) {
-                            NoteBlockType.CHECKBOX -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (block.isChecked) {
-                                            Icons.Outlined.CheckBox
-                                        } else {
-                                            Icons.Outlined.CheckBoxOutlineBlank
-                                        },
-                                        contentDescription = null,
-                                        tint = if (block.isChecked) secondaryColor.copy(alpha = 0.65f) else contentColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = block.renderedText,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
-                                        ),
-                                        color = if (block.isChecked) secondaryColor.copy(alpha = 0.7f) else secondaryColor,
-                                        maxLines = maxListItemLines,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val lastIdx = previewBlocks.lastIndex
+                        previewBlocks.forEachIndexed { idx, block ->
+                            val trackOverflow = idx == lastIdx && block.type == NoteBlockType.PARAGRAPH
+                            when (block.type) {
+                                NoteBlockType.CHECKBOX -> {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (block.isChecked) {
+                                                Icons.Outlined.CheckBox
+                                            } else {
+                                                Icons.Outlined.CheckBoxOutlineBlank
+                                            },
+                                            contentDescription = null,
+                                            tint = if (block.isChecked) secondaryColor.copy(alpha = 0.65f) else contentColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = block.renderedText,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
+                                            ),
+                                            color = if (block.isChecked) secondaryColor.copy(alpha = 0.7f) else secondaryColor,
+                                            maxLines = maxListItemLines,
+                                            overflow = TextOverflow.Ellipsis,
+                                            onTextLayout = if (trackOverflow) {
+                                                { result ->
+                                                    if (result.hasVisualOverflow && !lastBlockOverflowed) {
+                                                        lastBlockOverflowed = true
+                                                    }
+                                                }
+                                            } else {
+                                                {}
+                                            }
+                                        )
+                                    }
                                 }
-                            }
-                            NoteBlockType.NUMBERED -> {
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text(
-                                        text = "${block.ordinal}.",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = contentColor
-                                    )
+                                NoteBlockType.NUMBERED -> {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(
+                                            text = "${block.ordinal}.",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = contentColor
+                                        )
+                                        Text(
+                                            text = block.renderedText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = secondaryColor,
+                                            maxLines = maxListItemLines,
+                                            overflow = TextOverflow.Ellipsis,
+                                            onTextLayout = if (trackOverflow) {
+                                                { result ->
+                                                    if (result.hasVisualOverflow && !lastBlockOverflowed) {
+                                                        lastBlockOverflowed = true
+                                                    }
+                                                }
+                                            } else {
+                                                {}
+                                            }
+                                        )
+                                    }
+                                }
+                                NoteBlockType.PARAGRAPH -> {
                                     Text(
                                         text = block.renderedText,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = secondaryColor,
-                                        maxLines = maxListItemLines,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = if (note.title.isBlank()) contentColor else secondaryColor,
+                                        maxLines = maxParagraphLines,
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = if (trackOverflow) {
+                                            { result ->
+                                                if (result.hasVisualOverflow && !lastBlockOverflowed) {
+                                                    lastBlockOverflowed = true
+                                                }
+                                            }
+                                        } else {
+                                            {}
+                                        }
                                     )
                                 }
                             }
-                            NoteBlockType.PARAGRAPH -> {
-                                Text(
-                                    text = block.renderedText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (note.title.isBlank()) contentColor else secondaryColor,
-                                    maxLines = maxParagraphLines,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
+                    }
+
+                    if (showBottomFade) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(26.dp)
+                                .background(previewFadeBrush)
+                        )
                     }
                 }
             }

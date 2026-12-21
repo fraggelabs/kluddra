@@ -33,6 +33,12 @@ data class NotePreviewBlock(
     val ordinal: Int = 0
 )
 
+@Immutable
+data class NotePreviewResult(
+    val blocks: List<NotePreviewBlock>,
+    val hasMoreBlocks: Boolean
+)
+
 /**
  * Lightweight, lossless Markdown-backed formatter supporting:
  * - Bold inline text: **bold**
@@ -148,13 +154,22 @@ object NoteFormatting {
      * Fast-path preview parser for NoteCard: scans line-by-line without splitting the entire note,
      * stops immediately once [maxBlocks] visible blocks are collected, and pre-renders bold spans.
      */
-    fun parsePreviewBlocks(body: String, maxBlocks: Int): List<NotePreviewBlock> {
-        if (body.isEmpty() || maxBlocks <= 0) return emptyList()
+    fun parsePreviewBlocks(body: String, maxBlocks: Int): List<NotePreviewBlock> =
+        parsePreview(body, maxBlocks).blocks
+
+    /**
+     * Same fast-path preview parser as [parsePreviewBlocks], plus a [NotePreviewResult.hasMoreBlocks]
+     * flag indicating whether additional non-empty lines exist beyond [maxBlocks] (used to render a
+     * subtle bottom fade-out cue on truncated overview cards).
+     */
+    fun parsePreview(body: String, maxBlocks: Int): NotePreviewResult {
+        if (body.isEmpty() || maxBlocks <= 0) return NotePreviewResult(emptyList(), hasMoreBlocks = false)
         val result = ArrayList<NotePreviewBlock>(maxBlocks)
+        var hasMoreBlocks = false
         var lineStart = 0
         val len = body.length
         var num = 0
-        while (lineStart <= len && result.size < maxBlocks) {
+        while (lineStart <= len) {
             val nl = body.indexOf('\n', lineStart)
             val lineEnd = if (nl == -1) len else nl
             val rawLine = body.substring(lineStart, lineEnd)
@@ -166,6 +181,15 @@ object NoteFormatting {
                 NUMBERED.matchEntire(rawLine)
             } else {
                 null
+            }
+
+            val isVisibleBlock = checkedMatch != null || uncheckedMatch != null || numberedMatch != null || rawLine.isNotBlank()
+            if (result.size >= maxBlocks) {
+                if (isVisibleBlock) {
+                    hasMoreBlocks = true
+                    break
+                }
+                continue
             }
 
             when {
@@ -213,7 +237,7 @@ object NoteFormatting {
                 }
             }
         }
-        return result
+        return NotePreviewResult(blocks = result, hasMoreBlocks = hasMoreBlocks)
     }
 
     /**

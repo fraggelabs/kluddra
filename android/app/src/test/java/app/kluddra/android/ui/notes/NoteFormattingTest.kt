@@ -139,4 +139,19 @@ class NoteFormattingTest {
         assertNotEquals(NoteColor.SALMON, picked)
         assertTrue(picked in NoteColor.autoPalette)
     }
+
+    @Test
+    fun `parsePreview reports hasMoreBlocks accurately for short, exact, and long notes`() {
+        val short = NoteFormatting.parsePreview("Line 1\nLine 2\n\nLine 3", maxBlocks = 5)
+        assertEquals(3, short.blocks.size)
+        assertFalse(short.hasMoreBlocks)
+
+        val exact = NoteFormatting.parsePreview("1. One\n2. Two\n3. Three\n4. Four\n5. Five\n   \n", maxBlocks = 5)
+        assertEquals(5, exact.blocks.size)
+        assertFalse(exact.hasMoreBlocks)
+
+        val long = NoteFormatting.parsePreview("1. One\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six", maxBlocks = 5)
+        assertEquals(5, long.blocks.size)
+        assertTrue(long.hasMoreBlocks)
+    }
 }

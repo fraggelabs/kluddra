@@ -8,7 +8,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { deriveDisplayTitle } from '../lib/noteFormatting';
+import { deriveDisplayTitle, splitIntoMasonryColumns } from '../lib/noteFormatting';
 import type { Translations } from '../lib/i18n';
 import {
   NOTE_COLOR_KEYS,
@@ -103,7 +103,37 @@ export function NotesWorkspace({
     [notes, selectedNoteId]
   );
 
-  const listClass = layoutMode === 'grid' ? 'notes-grid' : 'notes-list';
+  const pinnedColumns = useMemo(
+    () => splitIntoMasonryColumns(pinnedNotes, t.untitled),
+    [pinnedNotes, t.untitled]
+  );
+  const unpinnedColumns = useMemo(
+    () => splitIntoMasonryColumns(unpinnedNotes, t.untitled),
+    [unpinnedNotes, t.untitled]
+  );
+
+  const renderCard = (note: Note) => (
+    <NoteCard
+      key={note.id}
+      note={note}
+      selected={note.id === selectedNote?.id}
+      locale={locale}
+      untitledLabel={t.untitled}
+      onSelect={() => onSelectNote(note.id)}
+    />
+  );
+
+  const renderNoteCollection = (items: Note[], columns: [Note[], Note[]]) => {
+    if (layoutMode === 'list') {
+      return <div className="notes-list">{items.map(renderCard)}</div>;
+    }
+    return (
+      <div className="notes-masonry">
+        <div className="notes-masonry-col">{columns[0].map(renderCard)}</div>
+        <div className="notes-masonry-col">{columns[1].map(renderCard)}</div>
+      </div>
+    );
+  };
 
   return (
     <div className={`notes-workspace${selectedNote ? ' has-selection' : ''}`}>
@@ -187,18 +217,7 @@ export function NotesWorkspace({
                     <span>{t.pinned}</span>
                     <span className="section-count-pill">{pinnedNotes.length}</span>
                   </div>
-                  <div className={listClass}>
-                    {pinnedNotes.map((note) => (
-                      <NoteCard
-                        key={note.id}
-                        note={note}
-                        selected={note.id === selectedNote?.id}
-                        locale={locale}
-                        untitledLabel={t.untitled}
-                        onSelect={() => onSelectNote(note.id)}
-                      />
-                    ))}
-                  </div>
+                  {renderNoteCollection(pinnedNotes, pinnedColumns)}
                 </div>
               )}
 
@@ -209,18 +228,7 @@ export function NotesWorkspace({
                       <span>{t.notes}</span>
                     </div>
                   )}
-                  <div className={listClass}>
-                    {unpinnedNotes.map((note) => (
-                      <NoteCard
-                        key={note.id}
-                        note={note}
-                        selected={note.id === selectedNote?.id}
-                        locale={locale}
-                        untitledLabel={t.untitled}
-                        onSelect={() => onSelectNote(note.id)}
-                      />
-                    ))}
-                  </div>
+                  {renderNoteCollection(unpinnedNotes, unpinnedColumns)}
                 </div>
               )}
             </>

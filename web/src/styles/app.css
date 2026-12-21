@@ -548,11 +548,18 @@ button {
   font-weight: 700;
 }
 
-.notes-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.notes-masonry {
+  display: flex;
+  align-items: flex-start;
   gap: 10px;
-  align-items: start;
+}
+
+.notes-masonry-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .notes-list {
@@ -692,6 +699,7 @@ button {
 }
 
 .note-card-preview {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -700,6 +708,23 @@ button {
   color: var(--card-sub, var(--note-lavender-sub));
   max-height: 148px;
   overflow: hidden;
+}
+
+.note-card-preview.is-truncated::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 8%,
+    var(--card-bg, var(--note-lavender-bg)) 100%
+  );
+  opacity: 0.92;
 }
 
 .preview-line {
@@ -714,6 +739,10 @@ button {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.preview-line.preview-line-paragraph > span:last-child {
+  -webkit-line-clamp: 4;
 }
 
 .preview-line.checked {

@@ -170,3 +170,71 @@ export function formatSetupCodeInput(raw: string): string {
   }
   return groups.join('-');
 }
+
+export interface NotePreview {
+  blocks: NoteBlock[];
+  hasMoreBlocks: boolean;
+}
+
+/**
+ * Extracts up to [maxBlocks] visible preview blocks for NoteCard along with whether
+ * additional non-empty lines exist beyond the preview slice.
+ */
+export function extractNotePreview(title: string, body: string, maxBlocks = 4): NotePreview {
+  const hasExplicitTitle = title.trim().length > 0;
+  const allBlocks = parseBlocks(body).filter(
+    (b) => b.text.trim().length > 0 || b.type !== 'paragraph'
+  );
+  const startIdx = hasExplicitTitle ? 0 : 1;
+  const blocks = allBlocks.slice(startIdx, startIdx + maxBlocks);
+  const hasMoreBlocks = allBlocks.length > startIdx + maxBlocks;
+  return { blocks, hasMoreBlocks };
+}
+
+/**
+ * Estimates relative visual height of a NoteCard in line units so 2-column masonry
+ * can place each next note into the shorter column without leaving dead vertical space.
+ */
+export function estimateCardWeight(title: string, body: string, untitledFallback: string): number {
+  const displayTitle = deriveDisplayTitle(title, body, untitledFallback);
+  const { blocks } = extractNotePreview(title, body, 4);
+
+  let weight = 4.6; // card padding + 1-line title + date footer
+  if (displayTitle.length > 20) weight += 1.3;
+
+  let previewLines = 0;
+  for (const block of blocks) {
+    const charsPerLine = block.type === 'paragraph' ? 23 : 19;
+    const maxLines = block.type === 'paragraph' ? 4 : 2;
+    const wrapped = Math.min(maxLines, Math.max(1, Math.ceil(block.text.length / charsPerLine)));
+    previewLines += wrapped + 0.35;
+  }
+  weight += Math.min(8.2, previewLines);
+  return weight;
+}
+
+/**
+ * Distributes sorted notes into 2 balanced masonry columns (shortest-column greedy),
+ * preserving natural top-to-bottom order with zero row-alignment dead space.
+ */
+export function splitIntoMasonryColumns<T extends { title: string; body: string }>(
+  items: T[],
+  untitledFallback: string
+): [T[], T[]] {
+  const left: T[] = [];
+  const right: T[] = [];
+  let leftHeight = 0;
+  let rightHeight = 0;
+
+  for (const item of items) {
+    const w = estimateCardWeight(item.title, item.body, untitledFallback);
+    if (leftHeight <= rightHeight) {
+      left.push(item);
+      leftHeight += w;
+    } else {
+      right.push(item);
+      rightHeight += w;
+    }
+  }
+  return [left, right];
+}
