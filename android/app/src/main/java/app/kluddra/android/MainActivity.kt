@@ -1,6 +1,7 @@
 package app.kluddra.android
 
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -41,6 +42,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             LaunchedEffect(isDark) {
+                window.setBackgroundDrawable(
+                    ColorDrawable(if (isDark) 0xFF23242B.toInt() else 0xFFECE8F3.toInt())
+                )
                 enableEdgeToEdge(
                     statusBarStyle = if (isDark) {
                         androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)

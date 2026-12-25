@@ -1,0 +1,4 @@
+What's new in 1.1.4:
+• Eliminated the brief dark/black bar above the rising keyboard when focusing the Shopping List input field
+• Smoothly glides "+ Add item..." up alongside the opening keyboard while keeping Back dismissal completely jump-free
+• Synced Android window background with Kluddra's exact light and dark theme canvas colors

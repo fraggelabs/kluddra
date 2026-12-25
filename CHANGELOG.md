@@ -3,6 +3,13 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.4] — 2026-12-25
+
+### Android
+- **Eliminated dark/black horizontal band above the rising keyboard on the Shopping tab:** Moved IME bottom clearance inside `ShoppingListScreen`'s `LazyColumn` (`ImeInlineBottomSpacer` + `ShoppingImeAutoScrollEffect`) so shopping items render continuously behind the rising keyboard instead of being hard-clipped by an external bottom spacer, smoothly gliding `+ Add item...` up alongside the keyboard, and synced `MainActivity` / `themes.xml` `windowBackground` to Kluddra's exact light/dark canvas color so Android never flashes a black window background during IME animations.
+
+---
+
 ## [1.1.3] — 2026-12-25
 
 ### Colors & Contrast (Server, Android & Web)

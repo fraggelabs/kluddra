@@ -1,0 +1,4 @@
+Nyheter i 1.1.4:
+• Tog bort den tillfälliga svarta randen ovanför tangentbordet när skrivrutan i inköpslistan markeras
+• Glider mjukt upp "+ Lägg till vara..." i takt med tangentbordet samtidigt som Bakåt-stängningen förblir helt slät
+• Synkade Androids fönsterbakgrund med Kluddras exakta ljusa och mörka bakgrundsfärger
