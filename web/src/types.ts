@@ -1,24 +1,34 @@
 export type NoteColorKey =
   | 'lavender'
-  | 'pistachio'
-  | 'mint'
-  | 'sky'
+  | 'lilac'
   | 'rose'
   | 'salmon'
   | 'peach'
   | 'butter'
+  | 'lemon'
+  | 'pistachio'
+  | 'sage'
+  | 'mint'
+  | 'aqua'
+  | 'sky'
+  | 'periwinkle'
   | 'sand'
   | 'neutral';
 
 export const NOTE_COLOR_KEYS: NoteColorKey[] = [
   'lavender',
-  'pistachio',
-  'mint',
-  'sky',
+  'lilac',
   'rose',
   'salmon',
   'peach',
   'butter',
+  'lemon',
+  'pistachio',
+  'sage',
+  'mint',
+  'aqua',
+  'sky',
+  'periwinkle',
   'sand',
   'neutral',
 ];

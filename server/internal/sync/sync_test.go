@@ -235,11 +235,15 @@ func TestShoppingListClearAllDoesNotDeleteOfflineNewItem(t *testing.T) {
 	}
 }
 
-func TestNoteColorWhitelistAcceptsAllTenColors(t *testing.T) {
+func TestNoteColorWhitelistAcceptsAllFifteenColors(t *testing.T) {
 	ctx := context.Background()
 	_, svc, user := setupSyncEnv(t)
 
-	allowed := []string{"lavender", "pistachio", "mint", "sky", "rose", "salmon", "peach", "butter", "sand", "neutral"}
+	allowed := []string{
+		"lavender", "lilac", "rose", "salmon", "peach",
+		"butter", "lemon", "pistachio", "sage", "mint",
+		"aqua", "sky", "periwinkle", "sand", "neutral",
+	}
 	for _, color := range allowed {
 		noteID := id.NewUUIDv7()
 		res, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
@@ -509,5 +513,92 @@ func TestRealTwoDeviceConflictKeepsNewerEditInMainNote(t *testing.T) {
 	}
 	if res.Results[0].ConflictCopy.Body != "PC text" {
 		t.Fatalf("expected conflict copy to preserve older edit, got %q", res.Results[0].ConflictCopy.Body)
+	}
+}
+
+func TestLockUnlockAndMetadataOnlyUpsertPreserveUpdatedAt(t *testing.T) {
+	ctx := context.Background()
+	_, svc, user := setupSyncEnv(t)
+
+	noteID := id.NewUUIDv7()
+	originalUpdatedAt := int64(1700000000000)
+	_, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Phone",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 0,
+			Payload: mustRaw(t, map[string]any{
+				"title":      "Static Note",
+				"body":       "Original body",
+				"color":      "lavender",
+				"created_at": originalUpdatedAt,
+				"updated_at": originalUpdatedAt,
+			}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Lock and unlock via set_lock must NOT change updated_at
+	resLock, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Phone",
+		Mutations: []model.SyncMutation{
+			{
+				MutationID:  id.NewUUIDv7(),
+				Entity:      "note",
+				Op:          "set_lock",
+				EntityID:    noteID,
+				BaseVersion: 1,
+				Payload:     mustRaw(t, map[string]any{"value": true}),
+			},
+			{
+				MutationID:  id.NewUUIDv7(),
+				Entity:      "note",
+				Op:          "set_lock",
+				EntityID:    noteID,
+				BaseVersion: 2,
+				Payload:     mustRaw(t, map[string]any{"value": false}),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("lock/unlock: %v", err)
+	}
+	for i, r := range resLock.Results {
+		if r.Status != "applied" || r.Note == nil {
+			t.Fatalf("mutation %d failed: %+v", i, r)
+		}
+		if r.Note.UpdatedAt != originalUpdatedAt {
+			t.Fatalf("mutation %d unexpectedly changed updated_at from %d to %d", i, originalUpdatedAt, r.Note.UpdatedAt)
+		}
+	}
+
+	// Metadata-only upsert with identical title & body must also preserve updated_at
+	resMeta, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Phone",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 3,
+			Payload: mustRaw(t, map[string]any{
+				"title":      "Static Note",
+				"body":       "Original body",
+				"color":      "sky",
+				"is_pinned":  true,
+				"updated_at": originalUpdatedAt + 999999,
+			}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("metadata upsert: %v", err)
+	}
+	if resMeta.Results[0].Note.UpdatedAt != originalUpdatedAt {
+		t.Fatalf("metadata-only upsert unexpectedly changed updated_at from %d to %d", originalUpdatedAt, resMeta.Results[0].Note.UpdatedAt)
 	}
 }

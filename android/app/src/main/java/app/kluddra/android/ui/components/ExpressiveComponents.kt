@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -99,6 +100,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -874,7 +876,8 @@ private fun kluddraNoteCardBorder(
 ): BorderStroke {
     val darkTheme = LocalKluddraDarkTheme.current
     if (darkTheme) {
-        return kluddraRaisedBorder(isColoredSurface = palette != NoteColor.NEUTRAL)
+        // Every note card in Dark Mode (including luminous cool-mist Neutral) uses the crisp bevel highlight.
+        return kluddraRaisedBorder(isColoredSurface = true)
     }
     val blendsWithLightCanvas = palette == NoteColor.LAVENDER ||
         palette == NoteColor.NEUTRAL ||
@@ -924,25 +927,25 @@ fun NoteCard(
     val ringColor = MaterialTheme.colorScheme.primary
     val border = kluddraNoteCardBorder(palette)
 
-    // Keep overview note cards crisp and scannable so long notes never hog the entire screen.
-    val maxPreviewBlocks = if (isCompactGrid) 5 else 4
-    val maxParagraphLines = if (isCompactGrid) 4 else 3
-    val maxListItemLines = if (isCompactGrid) 1 else 2
+    // Cap every overview card by a single uniform visual content height (Header + Body) rather than
+    // arbitrary block counts so every card with a fade-out is genuinely at the max card height, and
+    // every card without a fade-out is strictly shorter and displays 100% of its text.
+    val maxPreviewBlocks = 12
+    val maxCardContentHeight = if (isCompactGrid) 172.dp else 124.dp
     val minCardHeight = 72.dp
 
-    // Fast-path memoized preview parsing: stops scanning after maxPreviewBlocks + 1 and pre-renders
-    // inline bold once per (body, maxPreviewBlocks) instead of running regexes on every scroll frame.
+    // Fast-path memoized preview parsing: scans at most maxPreviewBlocks + 1 lines and pre-renders
+    // inline bold once per body instead of running regexes on every scroll frame.
     val preview = remember(note.body, maxPreviewBlocks) {
         NoteFormatting.parsePreview(note.body, maxPreviewBlocks)
     }
     val previewBlocks = preview.blocks
-    var lastBlockOverflowed by remember(note.id, note.body, isCompactGrid) { mutableStateOf(false) }
-    val showBottomFade = preview.hasMoreBlocks || lastBlockOverflowed
+    val hasHeader = note.title.isNotBlank() || note.isPinned || note.isReadOnly
     val previewFadeBrush = remember(containerColor) {
         Brush.verticalGradient(
             0.0f to containerColor.copy(alpha = 0f),
-            0.48f to containerColor.copy(alpha = 0.34f),
-            1.0f to containerColor.copy(alpha = 0.90f)
+            0.46f to containerColor.copy(alpha = 0.36f),
+            1.0f to containerColor.copy(alpha = 0.94f)
         )
     }
 
@@ -1011,167 +1014,140 @@ fun NoteCard(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (note.title.isNotBlank() || note.isPinned || note.isReadOnly) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    if (note.title.isNotBlank()) {
-                        Text(
-                            text = note.title,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = contentColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-
-                    if (note.isPinned || note.isReadOnly) {
+            if (hasHeader || previewBlocks.isNotEmpty()) {
+                ClippedNoteCardContent(
+                    maxContentHeight = maxCardContentHeight,
+                    headerGap = 8.dp,
+                    hasHeader = hasHeader,
+                    hasBody = previewBlocks.isNotEmpty(),
+                    hasMoreBlocks = preview.hasMoreBlocks,
+                    fadeBrush = previewFadeBrush,
+                    header = {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(start = 6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            if (note.isReadOnly) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(contentColor.copy(alpha = 0.12f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Lock,
-                                        contentDescription = stringResource(R.string.badge_read_only),
-                                        tint = contentColor,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
+                            if (note.title.isNotBlank()) {
+                                Text(
+                                    text = note.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = contentColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
-                            if (note.isPinned) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(contentColor.copy(alpha = 0.12f))
+
+                            if (note.isPinned || note.isReadOnly) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PushPin,
-                                        contentDescription = stringResource(R.string.section_pinned),
-                                        tint = contentColor,
-                                        modifier = Modifier.size(13.dp)
-                                    )
+                                    if (note.isReadOnly) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(contentColor.copy(alpha = 0.12f))
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Lock,
+                                                contentDescription = stringResource(R.string.badge_read_only),
+                                                tint = contentColor,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                    if (note.isPinned) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(contentColor.copy(alpha = 0.12f))
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PushPin,
+                                                contentDescription = stringResource(R.string.section_pinned),
+                                                tint = contentColor,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            if (previewBlocks.isNotEmpty()) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val lastIdx = previewBlocks.lastIndex
-                        previewBlocks.forEachIndexed { idx, block ->
-                            val trackOverflow = idx == lastIdx && block.type == NoteBlockType.PARAGRAPH
-                            when (block.type) {
-                                NoteBlockType.CHECKBOX -> {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (block.isChecked) {
-                                                Icons.Outlined.CheckBox
-                                            } else {
-                                                Icons.Outlined.CheckBoxOutlineBlank
-                                            },
-                                            contentDescription = null,
-                                            tint = if (block.isChecked) secondaryColor.copy(alpha = 0.65f) else contentColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = block.renderedText,
-                                            style = MaterialTheme.typography.bodyMedium.copy(
-                                                textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
-                                            ),
-                                            color = if (block.isChecked) secondaryColor.copy(alpha = 0.7f) else secondaryColor,
-                                            maxLines = maxListItemLines,
-                                            overflow = TextOverflow.Ellipsis,
-                                            onTextLayout = if (trackOverflow) {
-                                                { result ->
-                                                    if (result.hasVisualOverflow && !lastBlockOverflowed) {
-                                                        lastBlockOverflowed = true
-                                                    }
-                                                }
-                                            } else {
-                                                {}
-                                            }
-                                        )
+                    },
+                    body = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            previewBlocks.forEach { block ->
+                                when (block.type) {
+                                    NoteBlockType.CHECKBOX -> {
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (block.isChecked) {
+                                                    Icons.Outlined.CheckBox
+                                                } else {
+                                                    Icons.Outlined.CheckBoxOutlineBlank
+                                                },
+                                                contentDescription = null,
+                                                tint = if (block.isChecked) secondaryColor.copy(alpha = 0.65f) else contentColor,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(16.dp)
+                                            )
+                                            Text(
+                                                text = block.renderedText,
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
+                                                ),
+                                                color = if (block.isChecked) secondaryColor.copy(alpha = 0.7f) else secondaryColor,
+                                                maxLines = 8,
+                                                overflow = TextOverflow.Clip
+                                            )
+                                        }
                                     }
-                                }
-                                NoteBlockType.NUMBERED -> {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Text(
-                                            text = "${block.ordinal}.",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                            color = contentColor
-                                        )
+                                    NoteBlockType.NUMBERED -> {
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Text(
+                                                text = "${block.ordinal}.",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = contentColor
+                                            )
+                                            Text(
+                                                text = block.renderedText,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = secondaryColor,
+                                                maxLines = 8,
+                                                overflow = TextOverflow.Clip
+                                            )
+                                        }
+                                    }
+                                    NoteBlockType.PARAGRAPH -> {
                                         Text(
                                             text = block.renderedText,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = secondaryColor,
-                                            maxLines = maxListItemLines,
-                                            overflow = TextOverflow.Ellipsis,
-                                            onTextLayout = if (trackOverflow) {
-                                                { result ->
-                                                    if (result.hasVisualOverflow && !lastBlockOverflowed) {
-                                                        lastBlockOverflowed = true
-                                                    }
-                                                }
-                                            } else {
-                                                {}
-                                            }
+                                            color = if (note.title.isBlank()) contentColor else secondaryColor,
+                                            maxLines = 12,
+                                            overflow = TextOverflow.Clip
                                         )
                                     }
-                                }
-                                NoteBlockType.PARAGRAPH -> {
-                                    Text(
-                                        text = block.renderedText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (note.title.isBlank()) contentColor else secondaryColor,
-                                        maxLines = maxParagraphLines,
-                                        overflow = TextOverflow.Ellipsis,
-                                        onTextLayout = if (trackOverflow) {
-                                            { result ->
-                                                if (result.hasVisualOverflow && !lastBlockOverflowed) {
-                                                    lastBlockOverflowed = true
-                                                }
-                                            }
-                                        } else {
-                                            {}
-                                        }
-                                    )
                                 }
                             }
                         }
                     }
-
-                    if (showBottomFade) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(26.dp)
-                                .background(previewFadeBrush)
-                        )
-                    }
-                }
+                )
             }
 
             if (note.conflictOfNoteId != null) {
@@ -1198,6 +1174,77 @@ fun NoteCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Measures Header + Body against a single unified [maxContentHeight] in one layout pass (zero
+ * recomposition flicker on scroll):
+ * - The header (title + badges) is always rendered in full.
+ * - The body occupies the remaining vertical budget up to [maxContentHeight]; if the body
+ *   overflows that budget (or [hasMoreBlocks] is true), it clips cleanly at [maxContentHeight]
+ *   and overlays [fadeBrush] across the bottom 28dp.
+ * - Guarantees that every faded card sits at the exact max card height and every non-faded card
+ *   is strictly shorter with 100% of its text visible.
+ */
+@Composable
+private fun ClippedNoteCardContent(
+    maxContentHeight: Dp,
+    headerGap: Dp,
+    hasHeader: Boolean,
+    hasBody: Boolean,
+    hasMoreBlocks: Boolean,
+    fadeBrush: Brush,
+    header: @Composable () -> Unit,
+    body: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Layout(
+        content = {
+            Box { if (hasHeader) header() }
+            Box { if (hasBody) body() }
+            Box(modifier = Modifier.background(fadeBrush))
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .clipToBounds()
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val maxContentPx = maxContentHeight.roundToPx()
+        val gapPx = if (hasHeader && hasBody) headerGap.roundToPx() else 0
+        val looseWidth = constraints.copy(
+            minWidth = width,
+            maxWidth = width,
+            minHeight = 0,
+            maxHeight = Constraints.Infinity
+        )
+
+        val headerPlaceable = measurables[0].measure(looseWidth)
+        val headerHeight = if (hasHeader) headerPlaceable.height else 0
+        val bodyBudgetPx = (maxContentPx - headerHeight - gapPx).coerceAtLeast(56.dp.roundToPx())
+
+        val bodyPlaceable = measurables[1].measure(looseWidth)
+        val naturalBodyHeight = if (hasBody) bodyPlaceable.height else 0
+        val displayedBodyHeight = naturalBodyHeight.coerceAtMost(bodyBudgetPx)
+        val isClipped = hasBody && (hasMoreBlocks || naturalBodyHeight > bodyBudgetPx)
+
+        val fadeHeightPx = if (isClipped) minOf(28.dp.roundToPx(), displayedBodyHeight) else 0
+        val fadePlaceable = measurables[2].measure(
+            Constraints.fixed(width, fadeHeightPx)
+        )
+
+        val totalHeight = headerHeight + gapPx + displayedBodyHeight
+        layout(width, totalHeight) {
+            if (hasHeader) {
+                headerPlaceable.placeRelative(0, 0)
+            }
+            if (hasBody) {
+                bodyPlaceable.placeRelative(0, headerHeight + gapPx)
+            }
+            if (isClipped && fadeHeightPx > 0) {
+                fadePlaceable.placeRelative(0, totalHeight - fadeHeightPx)
             }
         }
     }

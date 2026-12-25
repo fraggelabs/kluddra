@@ -154,9 +154,11 @@ class NoteRepository(
                 return@withTransaction null
             }
             val resolvedColor = color.ifBlank { existing?.color.orEmpty() }
+            val contentChanged = existing == null ||
+                existing.title != title ||
+                existing.body != body
             if (existing != null &&
-                existing.title == title &&
-                existing.body == body &&
+                !contentChanged &&
                 existing.color == resolvedColor &&
                 existing.isPinned == isPinned
             ) {
@@ -175,7 +177,7 @@ class NoteRepository(
                 serverSeq = existing?.serverSeq ?: 0L,
                 conflictOfNoteId = existing?.conflictOfNoteId,
                 createdAt = existing?.createdAt ?: now,
-                updatedAt = now,
+                updatedAt = if (contentChanged) now else existing.updatedAt,
                 trashedAt = null,
                 purgedAt = null,
                 isDirty = true

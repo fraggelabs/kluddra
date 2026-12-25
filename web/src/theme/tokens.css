@@ -41,56 +41,81 @@
   --shadow-card-hover: 0 8px 22px rgba(34, 24, 58, 0.14), 0 2px 6px rgba(34, 24, 58, 0.08);
   --shadow-fab: 0 8px 20px rgba(90, 61, 176, 0.32), 0 2px 6px rgba(31, 18, 61, 0.2);
 
-  /* 10 Calibrated Pastel Note Colors (Light Theme — exact match to NoteColors.kt) */
-  --note-lavender-bg: #e5dcfa;
+  /* 15 Calibrated Pastel Note Colors (Light Theme — exact match to NoteColors.kt) */
+  --note-lavender-bg: #ddd0fa;
   --note-lavender-fg: #1e1533;
   --note-lavender-sub: #423561;
-  --note-lavender-swatch: #ccb9f6;
+  --note-lavender-swatch: #c5b0f5;
 
-  --note-pistachio-bg: #d5f0b8;
-  --note-pistachio-fg: #162b0b;
-  --note-pistachio-sub: #315022;
-  --note-pistachio-swatch: #b7e08e;
+  --note-lilac-bg: #f2cef7;
+  --note-lilac-fg: #2f1135;
+  --note-lilac-sub: #582761;
+  --note-lilac-swatch: #e6acf0;
 
-  --note-mint-bg: #cbf2e5;
-  --note-mint-fg: #0a2b22;
-  --note-mint-sub: #214e42;
-  --note-mint-swatch: #9fe4ce;
-
-  --note-sky-bg: #cbe8ff;
-  --note-sky-fg: #0c2233;
-  --note-sky-sub: #24455e;
-  --note-sky-swatch: #9fd3fc;
-
-  --note-rose-bg: #ffd4e5;
+  --note-rose-bg: #ffcee1;
   --note-rose-fg: #33101f;
   --note-rose-sub: #5c283e;
-  --note-rose-swatch: #fab0ce;
+  --note-rose-swatch: #faa9c9;
 
-  --note-salmon-bg: #ffd4c4;
+  --note-salmon-bg: #ffcfc0;
   --note-salmon-fg: #331309;
   --note-salmon-sub: #5e2c1d;
-  --note-salmon-swatch: #f9b199;
+  --note-salmon-swatch: #f7aa92;
 
-  --note-peach-bg: #ffe0b8;
+  --note-peach-bg: #ffdcb2;
   --note-peach-fg: #331c06;
   --note-peach-sub: #5d3a18;
-  --note-peach-swatch: #fac687;
+  --note-peach-swatch: #f8c07e;
 
-  --note-butter-bg: #fceca8;
-  --note-butter-fg: #2f2504;
-  --note-butter-sub: #574814;
-  --note-butter-swatch: #f5da78;
+  --note-butter-bg: #fce99e;
+  --note-butter-fg: #2b2205;
+  --note-butter-sub: #544515;
+  --note-butter-swatch: #f5d86e;
 
-  --note-sand-bg: #ebe3d5;
-  --note-sand-fg: #262018;
-  --note-sand-sub: #4f463a;
-  --note-sand-swatch: #d9cdb8;
+  --note-lemon-bg: #eaf4a4;
+  --note-lemon-fg: #232b06;
+  --note-lemon-sub: #465217;
+  --note-lemon-swatch: #dce87c;
+
+  --note-pistachio-bg: #cfefb0;
+  --note-pistachio-fg: #162b0b;
+  --note-pistachio-sub: #315022;
+  --note-pistachio-swatch: #b3de87;
+
+  --note-sage-bg: #c8e6c3;
+  --note-sage-fg: #102914;
+  --note-sage-sub: #2a4d30;
+  --note-sage-swatch: #a7d4a1;
+
+  --note-mint-bg: #c2f0e0;
+  --note-mint-fg: #0a2b22;
+  --note-mint-sub: #214e42;
+  --note-mint-swatch: #95e2c8;
+
+  --note-aqua-bg: #bcecf5;
+  --note-aqua-fg: #082730;
+  --note-aqua-sub: #1d4a57;
+  --note-aqua-swatch: #8cdcea;
+
+  --note-sky-bg: #c4e4ff;
+  --note-sky-fg: #0c2233;
+  --note-sky-sub: #24455e;
+  --note-sky-swatch: #98cffc;
+
+  --note-periwinkle-bg: #cedbff;
+  --note-periwinkle-fg: #131d3d;
+  --note-periwinkle-sub: #2f3d6b;
+  --note-periwinkle-swatch: #aabff9;
+
+  --note-sand-bg: #eae0c8;
+  --note-sand-fg: #2a2218;
+  --note-sand-sub: #544838;
+  --note-sand-swatch: #dacaa9;
 
   --note-neutral-bg: #ffffff;
   --note-neutral-fg: #19171e;
   --note-neutral-sub: #4a4458;
-  --note-neutral-swatch: #e6e2ec;
+  --note-neutral-swatch: #e6e3ed;
 }
 
 :root[data-theme='dark'] {
@@ -135,54 +160,79 @@
   --shadow-card-hover: 0 10px 26px rgba(0, 0, 0, 0.45), 0 3px 8px rgba(0, 0, 0, 0.32);
   --shadow-fab: 0 8px 24px rgba(0, 0, 0, 0.45);
 
-  /* 10 Calibrated Pastel Note Colors (Dimmed Dark Theme — exact match to NoteColors.kt) */
+  /* 15 Calibrated Pastel Note Colors (Dimmed Dark Theme — exact match to NoteColors.kt) */
   --note-lavender-bg: #c7b4f7;
   --note-lavender-fg: #171126;
   --note-lavender-sub: #33274d;
   --note-lavender-swatch: #c7b4f7;
 
-  --note-pistachio-bg: #b2e07e;
-  --note-pistachio-fg: #112108;
-  --note-pistachio-sub: #274219;
-  --note-pistachio-swatch: #b2e07e;
-
-  --note-mint-bg: #8ce0c5;
-  --note-mint-fg: #06211a;
-  --note-mint-sub: #164035;
-  --note-mint-swatch: #8ce0c5;
-
-  --note-sky-bg: #94ccf8;
-  --note-sky-fg: #081a29;
-  --note-sky-sub: #1a3852;
-  --note-sky-swatch: #94ccf8;
+  --note-lilac-bg: #e39eeb;
+  --note-lilac-fg: #250a2b;
+  --note-lilac-sub: #4a1e54;
+  --note-lilac-swatch: #e39eeb;
 
   --note-rose-bg: #f5a6c6;
   --note-rose-fg: #260a16;
   --note-rose-sub: #4d1e32;
   --note-rose-swatch: #f5a6c6;
 
-  --note-salmon-bg: #f28864;
+  --note-salmon-bg: #f29372;
   --note-salmon-fg: #240c05;
   --note-salmon-sub: #471b0e;
-  --note-salmon-swatch: #f28864;
+  --note-salmon-swatch: #f29372;
 
   --note-peach-bg: #f7b46e;
   --note-peach-fg: #261403;
   --note-peach-sub: #4b2b0d;
   --note-peach-swatch: #f7b46e;
 
-  --note-butter-bg: #edd674;
-  --note-butter-fg: #241d03;
-  --note-butter-sub: #483b0e;
-  --note-butter-swatch: #edd674;
+  --note-butter-bg: #f0d569;
+  --note-butter-fg: #211a03;
+  --note-butter-sub: #42360d;
+  --note-butter-swatch: #f0d569;
 
-  --note-sand-bg: #d1c4ad;
-  --note-sand-fg: #211b13;
-  --note-sand-sub: #453a2d;
-  --note-sand-swatch: #d1c4ad;
+  --note-lemon-bg: #d6e374;
+  --note-lemon-fg: #1b2104;
+  --note-lemon-sub: #384510;
+  --note-lemon-swatch: #d6e374;
 
-  --note-neutral-bg: #363844;
-  --note-neutral-fg: #f2f2f6;
-  --note-neutral-sub: #c4c5cf;
-  --note-neutral-swatch: #525566;
+  --note-pistachio-bg: #b2e07e;
+  --note-pistachio-fg: #112108;
+  --note-pistachio-sub: #274219;
+  --note-pistachio-swatch: #b2e07e;
+
+  --note-sage-bg: #9ad194;
+  --note-sage-fg: #0b210e;
+  --note-sage-sub: #1e4224;
+  --note-sage-swatch: #9ad194;
+
+  --note-mint-bg: #8ce0c5;
+  --note-mint-fg: #06211a;
+  --note-mint-sub: #164035;
+  --note-mint-swatch: #8ce0c5;
+
+  --note-aqua-bg: #7ed6e6;
+  --note-aqua-fg: #051e26;
+  --note-aqua-sub: #143d4a;
+  --note-aqua-swatch: #7ed6e6;
+
+  --note-sky-bg: #94ccf8;
+  --note-sky-fg: #081a29;
+  --note-sky-sub: #1a3852;
+  --note-sky-swatch: #94ccf8;
+
+  --note-periwinkle-bg: #a3b8fa;
+  --note-periwinkle-fg: #0d1530;
+  --note-periwinkle-sub: #243159;
+  --note-periwinkle-swatch: #a3b8fa;
+
+  --note-sand-bg: #d9c5a3;
+  --note-sand-fg: #211a10;
+  --note-sand-sub: #443828;
+  --note-sand-swatch: #d9c5a3;
+
+  --note-neutral-bg: #d6dbe6;
+  --note-neutral-fg: #181a22;
+  --note-neutral-sub: #3a3f52;
+  --note-neutral-swatch: #d6dbe6;
 }

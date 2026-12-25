@@ -180,7 +180,7 @@ export interface NotePreview {
  * Extracts up to [maxBlocks] visible preview blocks for NoteCard along with whether
  * additional non-empty lines exist beyond the preview slice.
  */
-export function extractNotePreview(title: string, body: string, maxBlocks = 4): NotePreview {
+export function extractNotePreview(title: string, body: string, maxBlocks = 12): NotePreview {
   const hasExplicitTitle = title.trim().length > 0;
   const allBlocks = parseBlocks(body).filter(
     (b) => b.text.trim().length > 0 || b.type !== 'paragraph'
@@ -194,23 +194,20 @@ export function extractNotePreview(title: string, body: string, maxBlocks = 4): 
 /**
  * Estimates relative visual height of a NoteCard in line units so 2-column masonry
  * can place each next note into the shorter column without leaving dead vertical space.
+ * Mirrors the unified 176px max-height of .note-card-content.
  */
 export function estimateCardWeight(title: string, body: string, untitledFallback: string): number {
   const displayTitle = deriveDisplayTitle(title, body, untitledFallback);
-  const { blocks } = extractNotePreview(title, body, 4);
+  const { blocks } = extractNotePreview(title, body, 12);
 
-  let weight = 4.6; // card padding + 1-line title + date footer
-  if (displayTitle.length > 20) weight += 1.3;
-
-  let previewLines = 0;
+  let contentUnits = displayTitle.length > 20 ? 2.6 : 1.3;
   for (const block of blocks) {
     const charsPerLine = block.type === 'paragraph' ? 23 : 19;
-    const maxLines = block.type === 'paragraph' ? 4 : 2;
-    const wrapped = Math.min(maxLines, Math.max(1, Math.ceil(block.text.length / charsPerLine)));
-    previewLines += wrapped + 0.35;
+    const wrapped = Math.max(1, Math.ceil(block.text.length / charsPerLine));
+    contentUnits += wrapped + 0.25;
   }
-  weight += Math.min(8.2, previewLines);
-  return weight;
+  // Cap combined header + body height uniformly to mirror .note-card-content max-height: 176px
+  return 3.3 + Math.min(9.2, contentUnits);
 }
 
 /**
@@ -239,7 +236,7 @@ export function splitIntoMasonryColumns<T extends { title: string; body: string 
   return [left, right];
 }
 
-type ColorFamily = 'purple' | 'green' | 'blue' | 'warm' | 'yellow' | 'neutral';
+type ColorFamily = 'purple' | 'warm' | 'yellow' | 'green' | 'blue' | 'neutral';
 
 const AUTO_COLOR_PALETTE = [
   'lavender',
@@ -248,23 +245,33 @@ const AUTO_COLOR_PALETTE = [
   'rose',
   'pistachio',
   'peach',
-  'mint',
+  'aqua',
+  'lilac',
+  'lemon',
+  'periwinkle',
   'salmon',
+  'mint',
   'sand',
+  'sage',
 ] as const;
 
 export type AutoNoteColorKey = (typeof AUTO_COLOR_PALETTE)[number];
 
 const COLOR_FAMILY: Record<string, ColorFamily> = {
   lavender: 'purple',
-  pistachio: 'green',
-  mint: 'green',
-  sky: 'blue',
+  lilac: 'purple',
   rose: 'warm',
   salmon: 'warm',
   peach: 'warm',
   butter: 'yellow',
+  lemon: 'yellow',
   sand: 'yellow',
+  pistachio: 'green',
+  sage: 'green',
+  mint: 'green',
+  aqua: 'blue',
+  sky: 'blue',
+  periwinkle: 'blue',
   neutral: 'neutral',
 };
 

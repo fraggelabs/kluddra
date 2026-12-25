@@ -1,5 +1,7 @@
 package app.kluddra.android.ui.notes
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import app.kluddra.android.ui.theme.NoteColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,16 +17,48 @@ class NoteDateFormatterAndColorsTest {
     private val now = ZonedDateTime.of(2026, 11, 27, 19, 30, 0, 0, utc)
         .toInstant().toEpochMilli()
 
+    private fun contrastRatio(a: Color, b: Color): Float {
+        val l1 = maxOf(a.luminance(), b.luminance())
+        val l2 = minOf(a.luminance(), b.luminance())
+        return (l1 + 0.05f) / (l2 + 0.05f)
+    }
+
     @Test
-    fun noteColorPalette_hasTenDistinctEntriesIncludingNewPastels() {
-        assertEquals(10, NoteColor.entries.size)
-        assertEquals(10, NoteColor.entries.map { it.key }.toSet().size)
+    fun noteColorPalette_hasFifteenDistinctEntriesIncludingNewPastels() {
+        assertEquals(15, NoteColor.entries.size)
+        assertEquals(15, NoteColor.entries.map { it.key }.toSet().size)
         assertEquals(NoteColor.MINT, NoteColor.fromKey("mint"))
         assertEquals(NoteColor.PEACH, NoteColor.fromKey("peach"))
         assertEquals(NoteColor.SAND, NoteColor.fromKey("sand"))
+        assertEquals(NoteColor.LILAC, NoteColor.fromKey("lilac"))
+        assertEquals(NoteColor.LEMON, NoteColor.fromKey("lemon"))
+        assertEquals(NoteColor.SAGE, NoteColor.fromKey("sage"))
+        assertEquals(NoteColor.AQUA, NoteColor.fromKey("aqua"))
+        assertEquals(NoteColor.PERIWINKLE, NoteColor.fromKey("periwinkle"))
         assertEquals(NoteColor.LAVENDER, NoteColor.fromKey("unknown_key"))
-        assertTrue(NoteColor.autoPalette.containsAll(listOf(NoteColor.MINT, NoteColor.PEACH, NoteColor.SAND)))
+        assertEquals(14, NoteColor.autoPalette.size)
         assertFalse(NoteColor.autoPalette.contains(NoteColor.NEUTRAL))
+    }
+
+    @Test
+    fun noteColorPalette_meetsStrictContrastInBothLightAndDarkThemes() {
+        val darkCanvas = Color(0xFF23242B)
+        val darkPinned = Color(0xFF2B2D36)
+        for (color in NoteColor.entries) {
+            val lightFg = contrastRatio(color.lightContainer, color.lightOnContainer)
+            val lightSub = contrastRatio(color.lightContainer, color.lightSecondaryText)
+            val darkFg = contrastRatio(color.darkContainer, color.darkOnContainer)
+            val darkSub = contrastRatio(color.darkContainer, color.darkSecondaryText)
+            val darkVsCanvas = contrastRatio(color.darkContainer, darkCanvas)
+            val darkVsPinned = contrastRatio(color.darkContainer, darkPinned)
+
+            assertTrue("${color.key} light primary contrast too low: $lightFg", lightFg >= 7.0f)
+            assertTrue("${color.key} light secondary contrast too low: $lightSub", lightSub >= 5.5f)
+            assertTrue("${color.key} dark primary contrast too low: $darkFg", darkFg >= 7.0f)
+            assertTrue("${color.key} dark secondary contrast too low: $darkSub", darkSub >= 5.0f)
+            assertTrue("${color.key} dark card vs canvas contrast too low: $darkVsCanvas", darkVsCanvas >= 6.0f)
+            assertTrue("${color.key} dark card vs pinned tray contrast too low: $darkVsPinned", darkVsPinned >= 5.0f)
+        }
     }
 
     @Test

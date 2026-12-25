@@ -3,7 +3,18 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
-## [Unreleased]
+## [1.1.3] — 2026-12-25
+
+### Colors & Contrast (Server, Android & Web)
+- **Fixed low-contrast gray (`Neutral`) note card in Dark Mode & audited all colors for WCAG contrast:** Replaced the dark-gray `#2E303A` Neutral card (which blended into the `#23242B` canvas and `#2B2D36` pinned tray) with a luminous Scandinavian cool-mist card (`#D6DBE6` with `#181A22` ink, 11.1:1 vs canvas & 12.5:1 text contrast), brightened Dark Mode Salmon (`#F29372`), and tuned pale Light Mode pastels so every single note color achieves ≥ 7:1 primary text contrast in both themes.
+- **Expanded palette from 10 to 15 note colors (clean 3×5 picker):** Added **Lilac**, **Lemon**, **Sage**, **Aqua**, and **Periwinkle** across Server sync whitelist, Android (`NoteColors.kt`), Web (`tokens.css` / `app.css` / `i18n.ts`), and the smart hue-family auto-color ring (14 vibrant auto-assigned colors + Neutral).
+
+### Android & Web UI
+- **Locking/unlocking (and pinning/recoloring) a note never updates its modified date:** `NoteEditorViewModel` now skips redundant `saveNote()` calls when no text edits occurred, `NoteRepository.saveNote()` / Web `handleSaveNoteContent` / Server `upsert` preserve `updated_at` whenever title and body are unchanged, so locking or unlocking an older note keeps its exact original timestamp and list order.
+- **Consistent height-based card previews & fade-out on Home screen:** Replaced block-count truncation with a single unified visual max content height (`172 dp` grid / `124 dp` list on Android via a zero-flicker `Layout`, and `176 px` on Web), guaranteeing that every card with a fade-out is at the exact max card height and every card without a fade-out is strictly shorter with 100% of its text visible.
+
+### Android
+- **Fixed Shopping List jump/overlap glitch when dismissing keyboard with Back:** Suppressed `LazyColumn` item-placement spring animations strictly while the soft keyboard is animating open/closed so shopping items stay rigidly locked to the `+ Add item...` row with zero gap or overlapping frames, while keeping smooth spring animations for drag-and-drop and check-off.
 
 ---
 

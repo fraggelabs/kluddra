@@ -351,6 +351,7 @@ export function App() {
     async (noteId: string, title: string, body: string) => {
       const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
       if (!current || current.is_read_only) return;
+      if (current.title === title && current.body === body) return;
       const now = Date.now();
       const updated: Note = { ...current, title, body, updated_at: now, trashed_at: null };
       setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));

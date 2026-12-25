@@ -415,12 +415,22 @@ class NoteEditorViewModel(
         return Triple(mutable.toList(), targetIdx, cursorPos)
     }
 
+    private fun hasUnsavedContentEdits(state: NoteEditorUiState): Boolean {
+        if (state.noteId.isBlank()) return false
+        val hasContent = state.title.isNotBlank() || state.serializedBody.isNotBlank()
+        if (!hasContent) return false
+        return localEditGeneration > lastSavedGeneration ||
+            (state.isNewNote && lastSavedGeneration == 0L)
+    }
+
     fun setColor(color: NoteColor) {
         val state = _uiState.value
         if (state.noteId.isBlank()) return
         _uiState.update { it.copy(colorKey = color.key) }
+        val needsSave = hasUnsavedContentEdits(state)
+        val targetGen = localEditGeneration
         viewModelScope.launch {
-            if (state.title.isNotBlank() || state.serializedBody.isNotBlank()) {
+            if (needsSave) {
                 noteRepository.saveNote(
                     id = state.noteId,
                     title = state.effectiveTitleForSave,
@@ -428,8 +438,10 @@ class NoteEditorViewModel(
                     color = color.key,
                     isPinned = state.isPinned
                 )
-                noteRepository.setColor(state.noteId, color.key)
+                if (targetGen > lastSavedGeneration) lastSavedGeneration = targetGen
+                _uiState.update { if (it.noteId == state.noteId) it.copy(isNewNote = false) else it }
             }
+            noteRepository.setColor(state.noteId, color.key)
         }
     }
 
@@ -438,8 +450,10 @@ class NoteEditorViewModel(
         if (state.noteId.isBlank()) return
         val nextPinned = !state.isPinned
         _uiState.update { it.copy(isPinned = nextPinned) }
+        val needsSave = hasUnsavedContentEdits(state)
+        val targetGen = localEditGeneration
         viewModelScope.launch {
-            if (state.title.isNotBlank() || state.serializedBody.isNotBlank()) {
+            if (needsSave) {
                 noteRepository.saveNote(
                     id = state.noteId,
                     title = state.effectiveTitleForSave,
@@ -447,8 +461,10 @@ class NoteEditorViewModel(
                     color = state.colorKey,
                     isPinned = nextPinned
                 )
-                noteRepository.setPinned(state.noteId, nextPinned)
+                if (targetGen > lastSavedGeneration) lastSavedGeneration = targetGen
+                _uiState.update { if (it.noteId == state.noteId) it.copy(isNewNote = false) else it }
             }
+            noteRepository.setPinned(state.noteId, nextPinned)
         }
     }
 
@@ -456,8 +472,13 @@ class NoteEditorViewModel(
         val state = _uiState.value
         if (state.noteId.isBlank()) return
         val nextLocked = !state.isReadOnly
+        if (nextLocked) {
+            autoSaveJob?.cancel()
+        }
+        val needsSave = nextLocked && hasUnsavedContentEdits(state)
+        val targetGen = localEditGeneration
         viewModelScope.launch {
-            if (nextLocked && (state.title.isNotBlank() || state.serializedBody.isNotBlank())) {
+            if (needsSave) {
                 noteRepository.saveNote(
                     id = state.noteId,
                     title = state.effectiveTitleForSave,
@@ -465,6 +486,8 @@ class NoteEditorViewModel(
                     color = state.colorKey,
                     isPinned = state.isPinned
                 )
+                if (targetGen > lastSavedGeneration) lastSavedGeneration = targetGen
+                _uiState.update { if (it.noteId == state.noteId) it.copy(isNewNote = false) else it }
             }
             _uiState.update { it.copy(isReadOnly = nextLocked) }
             noteRepository.setReadOnly(state.noteId, nextLocked)
@@ -483,8 +506,8 @@ class NoteEditorViewModel(
         autoSaveJob?.cancel()
         val state = _uiState.value
         if (state.noteId.isBlank() || state.isReadOnly) return
+        if (!hasUnsavedContentEdits(state)) return
         val body = state.serializedBody
-        if (state.title.isBlank() && body.isBlank()) return
         val finalTitle = state.effectiveTitleForSave
         val targetGen = localEditGeneration
         viewModelScope.launch {
@@ -498,6 +521,7 @@ class NoteEditorViewModel(
             if (targetGen > lastSavedGeneration) {
                 lastSavedGeneration = targetGen
             }
+            _uiState.update { if (it.noteId == state.noteId) it.copy(isNewNote = false) else it }
         }
     }
 
@@ -528,7 +552,11 @@ class NoteEditorViewModel(
                 if (saved != null) {
                     _uiState.update { current ->
                         if (current.noteId == saved.id) {
-                            current.copy(createdAt = saved.createdAt, updatedAt = saved.updatedAt)
+                            current.copy(
+                                isNewNote = false,
+                                createdAt = saved.createdAt,
+                                updatedAt = saved.updatedAt
+                            )
                         } else {
                             current
                         }

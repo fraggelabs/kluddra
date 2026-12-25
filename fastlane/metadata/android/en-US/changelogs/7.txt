@@ -1,0 +1,6 @@
+What's new in 1.1.3:
+• Fixed low-contrast gray (Neutral) notes in Dark Mode and audited all colors for high WCAG contrast
+• Added 5 new pastel note colors — Lilac, Lemon, Sage, Aqua, and Periwinkle (15 colors in a 3×5 picker across Android, Web & Server)
+• Locking or unlocking a note no longer changes its modified date
+• Consistent height-based card previews & fade-out on the Home screen
+• Fixed Shopping List jump animation when dismissing the keyboard with Back

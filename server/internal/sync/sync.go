@@ -704,9 +704,11 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 		newVer := existing.Version + 1
 		newContentVer := meta.contentVersion
 		newDevice := meta.lastEditedDevice
+		finalUpdatedAt := existing.UpdatedAt
 		if contentDiffers {
 			newContentVer = newVer
 			newDevice = device
+			finalUpdatedAt = updatedAt
 		}
 		finalColor := existing.Color
 		if color != "" {
@@ -716,7 +718,7 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 			UPDATE notes
 			SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, content_version = ?, last_edited_device = ?, server_seq = ?, updated_at = ?, trashed_at = NULL
 			WHERE id = ? AND user_id = ?
-		`, p.Title, p.Body, finalColor, boolToInt(p.IsPinned), newVer, newContentVer, newDevice, seq, updatedAt, existing.ID, userID)
+		`, p.Title, p.Body, finalColor, boolToInt(p.IsPinned), newVer, newContentVer, newDevice, seq, finalUpdatedAt, existing.ID, userID)
 		if err != nil {
 			return model.SyncMutationResult{}, err
 		}
@@ -726,7 +728,7 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 		existing.IsPinned = p.IsPinned
 		existing.Version = newVer
 		existing.ServerSeq = seq
-		existing.UpdatedAt = updatedAt
+		existing.UpdatedAt = finalUpdatedAt
 		existing.TrashedAt = nil
 
 		return model.SyncMutationResult{
@@ -1304,7 +1306,9 @@ func isValidSortOrder(s string) bool {
 
 func normalizeNoteColor(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "lavender", "pistachio", "mint", "sky", "rose", "salmon", "peach", "butter", "sand", "neutral":
+	case "lavender", "lilac", "rose", "salmon", "peach",
+		"butter", "lemon", "pistachio", "sage", "mint",
+		"aqua", "sky", "periwinkle", "sand", "neutral":
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return ""

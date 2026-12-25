@@ -149,6 +149,7 @@ private val ClearCheckedBtnShape = RoundedCornerShape(20.dp)
 private class ShoppingInputStateHolder {
     var text by mutableStateOf("")
     var isFocused by mutableStateOf(false)
+    var isImeTransitioning by mutableStateOf(false)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
@@ -450,7 +451,11 @@ fun ShoppingListScreen(
                                 key = item.id,
                                 animateItemModifier = Modifier.animateItem(
                                     fadeInSpec = null,
-                                    placementSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
+                                    placementSpec = if (inputHolder.isImeTransitioning) {
+                                        null
+                                    } else {
+                                        spring(dampingRatio = 0.82f, stiffness = 340f)
+                                    },
                                     fadeOutSpec = tween(180)
                                 )
                             ) { isDragging ->
@@ -585,7 +590,11 @@ fun ShoppingListScreen(
                                     onToggle = { triggerAnimatedToggle(item) },
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = null,
-                                        placementSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
+                                        placementSpec = if (inputHolder.isImeTransitioning) {
+                                            null
+                                        } else {
+                                            spring(dampingRatio = 0.82f, stiffness = 340f)
+                                        },
                                         fadeOutSpec = tween(180)
                                     )
                                 )
@@ -599,7 +608,8 @@ fun ShoppingListScreen(
             // keyboard open/close frames, so LazyColumn resizes in layout phase with ZERO row recompositions!
             ImeSyncedBottomSpacer(
                 hasMeasuredBounds = hasMeasuredBounds,
-                bottomOccupiedBelowPx = bottomOccupiedBelowPx
+                bottomOccupiedBelowPx = bottomOccupiedBelowPx,
+                inputHolder = inputHolder
             )
         }
     }
@@ -633,15 +643,34 @@ fun ShoppingListScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImeSyncedBottomSpacer(
     hasMeasuredBounds: Boolean,
-    bottomOccupiedBelowPx: Int
+    bottomOccupiedBelowPx: Int,
+    inputHolder: ShoppingInputStateHolder
 ) {
     if (!hasMeasuredBounds) return
     val density = LocalDensity.current
     val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+
+    // Keep LazyColumn placementSpec springs suppressed for the entire IME lifecycle
+    // (focused, opening, open, and closing) so no matter how the keyboard is dismissed
+    // (Back button, swipe-back gesture, keyboard hide key), rows are ALREADY unlocked from
+    // springs on frame 0 and stay rigidly aligned with "+ Add item..." without ever jumping
+    // or overlapping when LazyColumn clamps scroll offset.
+    val imeOrFocusActive = imeBottomPx > 0 || imeTargetBottomPx > 0 || inputHolder.isFocused
+    LaunchedEffect(imeOrFocusActive) {
+        if (imeOrFocusActive) {
+            inputHolder.isImeTransitioning = true
+        } else {
+            delay(120L)
+            inputHolder.isImeTransitioning = false
+        }
+    }
+
     val heightDp = with(density) {
         (maxOf(imeBottomPx, navBarBottomPx) - bottomOccupiedBelowPx).coerceAtLeast(0).toDp()
     }
@@ -761,6 +790,7 @@ private fun InlineAddShoppingItemRow(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(),
                         onClick = {
+                            holder.isImeTransitioning = true
                             runCatching { focusRequester.requestFocus() }
                             keyboardController?.show()
                         }
@@ -832,11 +862,17 @@ private fun InlineAddShoppingItemRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
-                            .onFocusChanged { holder.isFocused = it.isFocused }
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    holder.isImeTransitioning = true
+                                }
+                                holder.isFocused = it.isFocused
+                            }
                             .onPreInterceptKeyBeforeSoftKeyboard { event ->
                                 if (event.key == Key.Back) {
                                     if (event.type == KeyEventType.KeyUp) {
                                         sawImeOpen = false
+                                        holder.isImeTransitioning = true
                                         focusManager.clearFocus(force = true)
                                         keyboardController?.hide()
                                     }

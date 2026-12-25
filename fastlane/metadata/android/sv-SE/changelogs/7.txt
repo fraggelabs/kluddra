@@ -1,0 +1,6 @@
+Nyheter i 1.1.3:
+• Fixade låg kontrast på grå (Neutral) anteckningar i mörkt tema och kontrastgranskade alla färger
+• Lade till 5 nya pastellfärger — Syren, Citron, Salvia, Turkos och Kornblå (15 färger i 3×5-väljare på Android, Webb & Server)
+• Att låsa eller låsa upp en anteckning ändrar inte längre anteckningens datum
+• Enhetlig korthöjd och konsekvent fade-out på startskärmen
+• Fixade hoppande animering i inköpslistan när tangentbordet stängs med Bakåt
