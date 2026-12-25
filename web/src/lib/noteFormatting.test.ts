@@ -6,6 +6,7 @@ import {
   numberForIndex,
   parseBlocks,
   parseInlineBold,
+  pickSmartAutoColor,
   serializeBlocks,
   splitIntoMasonryColumns,
   toggleBoldInRange,
@@ -91,5 +92,17 @@ describe('noteFormatting (Android NoteFormatting.kt parity)', () => {
     // Because right column is shorter after 'short1', 'short2' fills right underneath 'short1'!
     expect(right[1].id).toBe('short2');
     expect(left.length + right.length).toBe(4);
+  });
+
+  it('rotates smart auto-colors across distinct hue families without repeating lastAutoColor', () => {
+    const history = ['lavender', 'sky', 'rose', 'butter', 'pistachio', 'peach', 'mint', 'sand'];
+    let lastAuto = 'lavender';
+    for (let i = 0; i < 9; i++) {
+      const next = pickSmartAutoColor(history, lastAuto);
+      expect(next).not.toBe(lastAuto);
+      history.unshift(next);
+      if (history.length > 8) history.pop();
+      lastAuto = next;
+    }
   });
 });

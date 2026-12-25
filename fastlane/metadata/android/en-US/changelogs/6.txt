@@ -1,0 +1,4 @@
+What's new in 1.1.2:
+• Hardened sync across Server, Android & Web to eliminate false conflict copies and keep your newest edits in the main note during genuine two-device conflicts
+• Smarter automatic note color picker that remembers the last auto-assigned color and avoids visually similar color families (now on Web too)
+• Fixed vertical alignment of checklist and numbered list text in the editor

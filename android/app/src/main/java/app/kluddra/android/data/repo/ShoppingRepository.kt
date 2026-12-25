@@ -75,38 +75,61 @@ class ShoppingRepository(
     }
 
     suspend fun toggleChecked(id: String) {
-        val existing = shoppingDao.getById(id) ?: return
-        val now = System.currentTimeMillis()
-        val updated = existing.copy(
-            isChecked = !existing.isChecked,
-            updatedAt = now,
-            isDirty = true
-        )
-        persistUpsert(updated)
+        val signedIn = preferences.isSignedInOnce()
+        var didMutate = false
+        db.withTransaction {
+            val existing = shoppingDao.getById(id) ?: return@withTransaction
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                isChecked = !existing.isChecked,
+                updatedAt = now,
+                isDirty = true
+            )
+            shoppingDao.upsert(updated)
+            if (signedIn) enqueueUpsertTx(updated, now)
+            didMutate = true
+        }
+        if (didMutate && signedIn) syncScheduler.enqueueImmediateSync(delayMs = 400L)
     }
 
     suspend fun updateText(id: String, rawText: String) {
         val text = rawText.trim()
         if (text.isEmpty()) return
-        val existing = shoppingDao.getById(id) ?: return
-        if (existing.text == text) return
-        val updated = existing.copy(
-            text = text,
-            updatedAt = System.currentTimeMillis(),
-            isDirty = true
-        )
-        persistUpsert(updated)
+        val signedIn = preferences.isSignedInOnce()
+        var didMutate = false
+        db.withTransaction {
+            val existing = shoppingDao.getById(id) ?: return@withTransaction
+            if (existing.text == text) return@withTransaction
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                text = text,
+                updatedAt = now,
+                isDirty = true
+            )
+            shoppingDao.upsert(updated)
+            if (signedIn) enqueueUpsertTx(updated, now)
+            didMutate = true
+        }
+        if (didMutate && signedIn) syncScheduler.enqueueImmediateSync(delayMs = 400L)
     }
 
     suspend fun moveItemBetween(id: String, beforeSortOrder: String?, afterSortOrder: String?) {
-        val existing = shoppingDao.getById(id) ?: return
-        val newOrder = FractionalOrder.between(beforeSortOrder, afterSortOrder)
-        val updated = existing.copy(
-            sortOrder = newOrder,
-            updatedAt = System.currentTimeMillis(),
-            isDirty = true
-        )
-        persistUpsert(updated)
+        val signedIn = preferences.isSignedInOnce()
+        var didMutate = false
+        db.withTransaction {
+            val existing = shoppingDao.getById(id) ?: return@withTransaction
+            val now = System.currentTimeMillis()
+            val newOrder = FractionalOrder.between(beforeSortOrder, afterSortOrder)
+            val updated = existing.copy(
+                sortOrder = newOrder,
+                updatedAt = now,
+                isDirty = true
+            )
+            shoppingDao.upsert(updated)
+            if (signedIn) enqueueUpsertTx(updated, now)
+            didMutate = true
+        }
+        if (didMutate && signedIn) syncScheduler.enqueueImmediateSync(delayMs = 400L)
     }
 
     suspend fun deleteItem(id: String): ShoppingItemEntity? {

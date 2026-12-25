@@ -75,14 +75,14 @@ func (s *Service) Push(ctx context.Context, userID string, req model.SyncPushReq
 	device = truncateRunes(device, 40)
 
 	var (
-		results             = make([]model.SyncMutationResult, 0, len(req.Mutations))
-		currentSeq          int64
-		batchInitialVersion = make(map[string]int64)
+		results                    = make([]model.SyncMutationResult, 0, len(req.Mutations))
+		currentSeq                 int64
+		batchInitialContentVersion = make(map[string]int64)
 	)
 
 	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		for _, mut := range req.Mutations {
-			res, err := s.applyMutationTx(ctx, tx, userID, device, mut, batchInitialVersion)
+			res, err := s.applyMutationTx(ctx, tx, userID, device, mut, batchInitialContentVersion)
 			if err != nil {
 				return err
 			}
@@ -160,8 +160,8 @@ func (s *Service) CreateNote(ctx context.Context, userID, noteID, title, body, c
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO notes (id, user_id, title, body, color, is_pinned, is_read_only, version, server_seq, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+			INSERT INTO notes (id, user_id, title, body, color, is_pinned, is_read_only, version, content_version, last_edited_device, server_seq, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 'API', ?, ?, ?)
 		`, noteID, userID, title, body, color, boolToInt(isPinned), boolToInt(isReadOnly), seq, now, now)
 		if err != nil {
 			return err
@@ -231,13 +231,18 @@ func (s *Service) UpdateNote(ctx context.Context, userID, noteID string, title, 
 		updatedAt := cur.UpdatedAt
 		if contentChanged {
 			updatedAt = now
+			_, err = tx.ExecContext(ctx, `
+				UPDATE notes
+				SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, content_version = ?, last_edited_device = 'API', server_seq = ?, updated_at = ?
+				WHERE id = ? AND user_id = ?
+			`, newTitle, newBody, newColor, boolToInt(newPinned), newVersion, newVersion, seq, updatedAt, noteID, userID)
+		} else {
+			_, err = tx.ExecContext(ctx, `
+				UPDATE notes
+				SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, server_seq = ?, updated_at = ?
+				WHERE id = ? AND user_id = ?
+			`, newTitle, newBody, newColor, boolToInt(newPinned), newVersion, seq, updatedAt, noteID, userID)
 		}
-
-		_, err = tx.ExecContext(ctx, `
-			UPDATE notes
-			SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, server_seq = ?, updated_at = ?
-			WHERE id = ? AND user_id = ?
-		`, newTitle, newBody, newColor, boolToInt(newPinned), newVersion, seq, updatedAt, noteID, userID)
 		if err != nil {
 			return err
 		}
@@ -448,7 +453,7 @@ type shoppingUpsertPayload struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
-func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation, batchInitialVersion map[string]int64) (model.SyncMutationResult, error) {
+func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation, batchInitialContentVersion map[string]int64) (model.SyncMutationResult, error) {
 	if !id.IsValidUUID(mut.MutationID) || !id.IsValidUUID(mut.EntityID) {
 		return model.SyncMutationResult{
 			MutationID:   mut.MutationID,
@@ -478,7 +483,7 @@ func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, devic
 	var res model.SyncMutationResult
 	switch mut.Entity {
 	case "note":
-		res, err = s.applyNoteMutationTx(ctx, tx, userID, device, mut, batchInitialVersion)
+		res, err = s.applyNoteMutationTx(ctx, tx, userID, device, mut, batchInitialContentVersion)
 	case "shopping_item":
 		res, err = s.applyShoppingMutationTx(ctx, tx, userID, mut)
 	default:
@@ -510,16 +515,23 @@ func (s *Service) applyMutationTx(ctx context.Context, tx *sql.Tx, userID, devic
 	return res, nil
 }
 
-func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation, batchInitialVersion map[string]int64) (model.SyncMutationResult, error) {
+type noteSyncMeta struct {
+	note             model.Note
+	contentVersion   int64
+	lastEditedDevice string
+}
+
+func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, device string, mut model.SyncMutation, batchInitialContentVersion map[string]int64) (model.SyncMutationResult, error) {
 	now := time.Now().UnixMilli()
-	existing, loadErr := s.loadNoteTx(ctx, tx, userID, mut.EntityID)
+	meta, loadErr := s.loadNoteWithMetaTx(ctx, tx, userID, mut.EntityID)
+	existing := meta.note
 	exists := loadErr == nil
 	if loadErr != nil && !errors.Is(loadErr, ErrNotFound) {
 		return model.SyncMutationResult{}, loadErr
 	}
 	if exists {
-		if _, seen := batchInitialVersion[existing.ID]; !seen {
-			batchInitialVersion[existing.ID] = existing.Version
+		if _, seen := batchInitialContentVersion[existing.ID]; !seen {
+			batchInitialContentVersion[existing.ID] = meta.contentVersion
 		}
 	}
 
@@ -551,9 +563,9 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 				return model.SyncMutationResult{}, err
 			}
 			_, err = tx.ExecContext(ctx, `
-				INSERT INTO notes (id, user_id, title, body, color, is_pinned, is_read_only, version, server_seq, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
-			`, mut.EntityID, userID, p.Title, p.Body, color, boolToInt(p.IsPinned), boolToInt(p.IsReadOnly), seq, createdAt, updatedAt)
+				INSERT INTO notes (id, user_id, title, body, color, is_pinned, is_read_only, version, content_version, last_edited_device, server_seq, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)
+			`, mut.EntityID, userID, p.Title, p.Body, color, boolToInt(p.IsPinned), boolToInt(p.IsReadOnly), device, seq, createdAt, updatedAt)
 			if err != nil {
 				return model.SyncMutationResult{}, err
 			}
@@ -598,7 +610,7 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 			}, nil
 		}
 
-		// Conflict Scenario B: Note was purged or edited concurrently on another device (base_version mismatch).
+		// Conflict Scenario B: Note was purged on another device while edited offline here.
 		if existing.PurgedAt != nil {
 			// Restore as a new conflict copy so active offline edits are never silently discarded.
 			copyNote, err := s.createConflictCopyTx(ctx, tx, userID, existing, p.Title, p.Body, device, now)
@@ -615,11 +627,61 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 			}, nil
 		}
 
-		conflictCheckVersion := existing.Version
-		if initialVer, ok := batchInitialVersion[existing.ID]; ok {
+		// Conflict Scenario C: Genuine multi-device concurrent content edit.
+		// - Ignore metadata-only bumps (color/pin/lock) by comparing against content_version.
+		// - Never self-conflict against the exact same device pushing sequential edits.
+		conflictCheckVersion := meta.contentVersion
+		if initialVer, ok := batchInitialContentVersion[existing.ID]; ok {
 			conflictCheckVersion = initialVer
 		}
-		if mut.BaseVersion > 0 && mut.BaseVersion < conflictCheckVersion && contentDiffers {
+		sameDevice := meta.lastEditedDevice != "" && strings.EqualFold(meta.lastEditedDevice, device)
+		if mut.BaseVersion > 0 && mut.BaseVersion < conflictCheckVersion && contentDiffers && !sameDevice {
+			// Preserve BOTH versions (zero data loss!), keeping the newer edit in the main note
+			// so a user's freshly typed text never vanishes into a conflict copy.
+			if updatedAt > existing.UpdatedAt {
+				prevDevice := meta.lastEditedDevice
+				if prevDevice == "" {
+					prevDevice = "tidigare"
+				}
+				copyNote, err := s.createConflictCopyTx(ctx, tx, userID, existing, existing.Title, existing.Body, prevDevice, now)
+				if err != nil {
+					return model.SyncMutationResult{}, err
+				}
+				seq, err := nextUserSeqTx(ctx, tx, userID, now)
+				if err != nil {
+					return model.SyncMutationResult{}, err
+				}
+				newVer := existing.Version + 1
+				finalColor := existing.Color
+				if color != "" {
+					finalColor = color
+				}
+				_, err = tx.ExecContext(ctx, `
+					UPDATE notes
+					SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, content_version = ?, last_edited_device = ?, server_seq = ?, updated_at = ?, trashed_at = NULL
+					WHERE id = ? AND user_id = ?
+				`, p.Title, p.Body, finalColor, boolToInt(p.IsPinned), newVer, newVer, device, seq, updatedAt, existing.ID, userID)
+				if err != nil {
+					return model.SyncMutationResult{}, err
+				}
+				existing.Title = p.Title
+				existing.Body = p.Body
+				existing.Color = finalColor
+				existing.IsPinned = p.IsPinned
+				existing.Version = newVer
+				existing.ServerSeq = seq
+				existing.UpdatedAt = updatedAt
+				existing.TrashedAt = nil
+				return model.SyncMutationResult{
+					MutationID:   mut.MutationID,
+					Entity:       "note",
+					EntityID:     existing.ID,
+					Status:       "conflict_copy_created",
+					Note:         &existing,
+					ConflictCopy: &copyNote,
+				}, nil
+			}
+
 			copyNote, err := s.createConflictCopyTx(ctx, tx, userID, existing, p.Title, p.Body, device, now)
 			if err != nil {
 				return model.SyncMutationResult{}, err
@@ -640,15 +702,21 @@ func (s *Service) applyNoteMutationTx(ctx context.Context, tx *sql.Tx, userID, d
 			return model.SyncMutationResult{}, err
 		}
 		newVer := existing.Version + 1
+		newContentVer := meta.contentVersion
+		newDevice := meta.lastEditedDevice
+		if contentDiffers {
+			newContentVer = newVer
+			newDevice = device
+		}
 		finalColor := existing.Color
 		if color != "" {
 			finalColor = color
 		}
 		_, err = tx.ExecContext(ctx, `
 			UPDATE notes
-			SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, server_seq = ?, updated_at = ?, trashed_at = NULL
+			SET title = ?, body = ?, color = ?, is_pinned = ?, version = ?, content_version = ?, last_edited_device = ?, server_seq = ?, updated_at = ?, trashed_at = NULL
 			WHERE id = ? AND user_id = ?
-		`, p.Title, p.Body, finalColor, boolToInt(p.IsPinned), newVer, seq, updatedAt, existing.ID, userID)
+		`, p.Title, p.Body, finalColor, boolToInt(p.IsPinned), newVer, newContentVer, newDevice, seq, updatedAt, existing.ID, userID)
 		if err != nil {
 			return model.SyncMutationResult{}, err
 		}
@@ -950,9 +1018,9 @@ func (s *Service) createConflictCopyTx(ctx context.Context, tx *sql.Tx, userID s
 
 	refID := original.ID
 	_, err = tx.ExecContext(ctx, `
-		INSERT INTO notes (id, user_id, title, body, color, is_pinned, is_read_only, version, server_seq, conflict_of_note_id, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, 0, 0, 1, ?, ?, ?, ?)
-	`, copyID, userID, conflictTitle, body, original.Color, seq, refID, now, now)
+		INSERT INTO notes (id, user_id, title, body, color, is_pinned, is_read_only, version, content_version, last_edited_device, server_seq, conflict_of_note_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 0, 0, 1, 1, ?, ?, ?, ?, ?)
+	`, copyID, userID, conflictTitle, body, original.Color, device, seq, refID, now, now)
 	if err != nil {
 		return model.Note{}, err
 	}
@@ -1029,6 +1097,43 @@ func (s *Service) queryShoppingSince(ctx context.Context, userID string, sinceSe
 		items = items[:limit]
 	}
 	return items, hasMore, nil
+}
+
+func (s *Service) loadNoteWithMetaTx(ctx context.Context, tx *sql.Tx, userID, noteID string) (noteSyncMeta, error) {
+	var m noteSyncMeta
+	var pinned, readOnly int
+	var conflictOf sql.NullString
+	var trashedAt, purgedAt sql.NullInt64
+	err := tx.QueryRowContext(ctx, `
+		SELECT id, title, body, color, is_pinned, is_read_only, version, content_version, last_edited_device, server_seq,
+		       conflict_of_note_id, created_at, updated_at, trashed_at, purged_at
+		FROM notes WHERE id = ? AND user_id = ?
+	`, noteID, userID).Scan(
+		&m.note.ID, &m.note.Title, &m.note.Body, &m.note.Color, &pinned, &readOnly, &m.note.Version,
+		&m.contentVersion, &m.lastEditedDevice, &m.note.ServerSeq,
+		&conflictOf, &m.note.CreatedAt, &m.note.UpdatedAt, &trashedAt, &purgedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return noteSyncMeta{}, ErrNotFound
+	}
+	if err != nil {
+		return noteSyncMeta{}, err
+	}
+	m.note.IsPinned = pinned == 1
+	m.note.IsReadOnly = readOnly == 1
+	if conflictOf.Valid {
+		v := conflictOf.String
+		m.note.ConflictOfNoteID = &v
+	}
+	if trashedAt.Valid {
+		v := trashedAt.Int64
+		m.note.TrashedAt = &v
+	}
+	if purgedAt.Valid {
+		v := purgedAt.Int64
+		m.note.PurgedAt = &v
+	}
+	return m, nil
 }
 
 func (s *Service) loadNoteTx(ctx context.Context, tx *sql.Tx, userID, noteID string) (model.Note, error) {

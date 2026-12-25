@@ -3,12 +3,26 @@ package app.kluddra.android.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
+ * Perceptual hue families used by the smart auto-color picker so consecutive notes
+ * never land on visually similar hues (e.g. Rose -> Salmon -> Peach, or Mint -> Pistachio).
+ */
+enum class NoteColorFamily {
+    PURPLE,
+    GREEN,
+    BLUE,
+    WARM_CORAL,
+    YELLOW_SAND,
+    NEUTRAL
+}
+
+/**
  * Curated expressive card colors for Kluddra notes.
  * Each color has individually tuned Light and Dark mode container + high-contrast ink colors
  * inspired by tactile Scandinavian stationery and Material 3 Expressive contrast.
  */
 enum class NoteColor(
     val key: String,
+    val family: NoteColorFamily,
     val lightContainer: Color,
     val lightOnContainer: Color,
     val lightSecondaryText: Color,
@@ -20,6 +34,7 @@ enum class NoteColor(
 ) {
     LAVENDER(
         key = "lavender",
+        family = NoteColorFamily.PURPLE,
         lightContainer = Color(0xFFE5DCFA),
         lightOnContainer = Color(0xFF1E1533),
         lightSecondaryText = Color(0xFF423561),
@@ -31,6 +46,7 @@ enum class NoteColor(
     ),
     PISTACHIO(
         key = "pistachio",
+        family = NoteColorFamily.GREEN,
         lightContainer = Color(0xFFD5F0B8),
         lightOnContainer = Color(0xFF162B0B),
         lightSecondaryText = Color(0xFF315022),
@@ -42,6 +58,7 @@ enum class NoteColor(
     ),
     MINT(
         key = "mint",
+        family = NoteColorFamily.GREEN,
         lightContainer = Color(0xFFCBF2E5),
         lightOnContainer = Color(0xFF0A2B22),
         lightSecondaryText = Color(0xFF214E42),
@@ -53,6 +70,7 @@ enum class NoteColor(
     ),
     SKY(
         key = "sky",
+        family = NoteColorFamily.BLUE,
         lightContainer = Color(0xFFCBE8FF),
         lightOnContainer = Color(0xFF0C2233),
         lightSecondaryText = Color(0xFF24455E),
@@ -64,6 +82,7 @@ enum class NoteColor(
     ),
     ROSE(
         key = "rose",
+        family = NoteColorFamily.WARM_CORAL,
         lightContainer = Color(0xFFFFD4E5),
         lightOnContainer = Color(0xFF33101F),
         lightSecondaryText = Color(0xFF5C283E),
@@ -75,6 +94,7 @@ enum class NoteColor(
     ),
     SALMON(
         key = "salmon",
+        family = NoteColorFamily.WARM_CORAL,
         lightContainer = Color(0xFFFFD4C4),
         lightOnContainer = Color(0xFF331309),
         lightSecondaryText = Color(0xFF5E2C1D),
@@ -86,6 +106,7 @@ enum class NoteColor(
     ),
     PEACH(
         key = "peach",
+        family = NoteColorFamily.WARM_CORAL,
         lightContainer = Color(0xFFFFE0B8),
         lightOnContainer = Color(0xFF331C06),
         lightSecondaryText = Color(0xFF5D3A18),
@@ -97,6 +118,7 @@ enum class NoteColor(
     ),
     BUTTER(
         key = "butter",
+        family = NoteColorFamily.YELLOW_SAND,
         lightContainer = Color(0xFFFCECA8),
         lightOnContainer = Color(0xFF2B2205),
         lightSecondaryText = Color(0xFF544515),
@@ -108,6 +130,7 @@ enum class NoteColor(
     ),
     SAND(
         key = "sand",
+        family = NoteColorFamily.YELLOW_SAND,
         lightContainer = Color(0xFFEFE4D0),
         lightOnContainer = Color(0xFF2A2218),
         lightSecondaryText = Color(0xFF544838),
@@ -119,6 +142,7 @@ enum class NoteColor(
     ),
     NEUTRAL(
         key = "neutral",
+        family = NoteColorFamily.NEUTRAL,
         lightContainer = Color(0xFFFFFFFF),
         lightOnContainer = Color(0xFF1C1A21),
         lightSecondaryText = Color(0xFF4E4A57),
@@ -152,9 +176,12 @@ enum class NoteColor(
     }
 
     companion object {
-        /** Vibrant curated colors used for smart automatic non-adjacent assignment. */
+        /**
+         * Vibrant curated colors in high-contrast interleaved order so sequential picks
+         * always jump cleanly across distinct hue families.
+         */
         val autoPalette: List<NoteColor> = listOf(
-            LAVENDER, PISTACHIO, MINT, SKY, ROSE, SALMON, PEACH, BUTTER, SAND
+            LAVENDER, BUTTER, SKY, ROSE, PISTACHIO, PEACH, MINT, SALMON, SAND
         )
 
         fun fromKey(key: String?): NoteColor {
@@ -172,23 +199,56 @@ enum class NoteColor(
         }
 
         /**
-         * Picks a color for a newly created note that avoids matching the immediate neighboring
-         * notes in the overview (top 3 notes cover left, right, and directly above in a 2-column grid).
-         * Once assigned, the color is stored permanently on the note so later deletions never shift colors.
+         * Picks a visually distinct color for a newly created note:
+         * - Advances around the high-contrast [autoPalette] ring starting right after [lastAutoColorKey]
+         *   so consecutive new notes rotate cleanly even when many notes already exist.
+         * - Avoids exact colors of the top 3 neighboring notes AND [lastAutoColorKey].
+         * - Avoids visually similar [NoteColorFamily] hues (e.g. Rose/Salmon/Peach, Mint/Pistachio,
+         *   Butter/Sand) of the top 2 neighboring notes AND [lastAutoColorKey].
          */
-        fun pickAvoidingNeighbors(neighborColorKeys: List<String>): NoteColor {
-            val recent = neighborColorKeys
+        fun pickAvoidingNeighbors(
+            neighborColorKeys: List<String>,
+            lastAutoColorKey: String? = null
+        ): NoteColor {
+            val lastAuto = lastAutoColorKey
+                ?.takeIf { it.isNotBlank() }
+                ?.let { key -> autoPalette.firstOrNull { it.key.equals(key, ignoreCase = true) } }
+
+            val neighborColors = neighborColorKeys
                 .take(3)
                 .mapNotNull { k -> autoPalette.firstOrNull { it.key.equals(k, ignoreCase = true) } }
-                .toSet()
 
-            val candidates = autoPalette.filterNot { it in recent }
-            if (candidates.isNotEmpty()) {
-                // Rotate deterministically based on total neighbor count so consecutive notes stay varied
-                return candidates[neighborColorKeys.size % candidates.size]
+            val forbiddenColors = buildSet {
+                addAll(neighborColors)
+                if (lastAuto != null) add(lastAuto)
             }
-            val immediatePrev = neighborColorKeys.firstOrNull()?.let { fromKey(it) }
-            return autoPalette.firstOrNull { it != immediatePrev } ?: LAVENDER
+            val forbiddenFamilies = buildSet {
+                neighborColors.take(2).forEach { add(it.family) }
+                if (lastAuto != null) add(lastAuto.family)
+            }
+
+            val startIdx = if (lastAuto != null) {
+                (autoPalette.indexOf(lastAuto) + 1) % autoPalette.size
+            } else {
+                0
+            }
+            val orderedRing = List(autoPalette.size) { offset ->
+                autoPalette[(startIdx + offset) % autoPalette.size]
+            }
+
+            // Tier 1: Distinct color AND distinct hue family from top neighbors + last auto color.
+            orderedRing.firstOrNull { it !in forbiddenColors && it.family !in forbiddenFamilies }?.let {
+                return it
+            }
+            // Tier 2: Distinct color AND distinct family from last auto color.
+            orderedRing.firstOrNull {
+                it !in forbiddenColors && (lastAuto == null || it.family != lastAuto.family)
+            }?.let { return it }
+            // Tier 3: Any color different from last auto color and immediate neighbor.
+            val immediate = neighborColors.firstOrNull()
+            return orderedRing.firstOrNull { it != lastAuto && it != immediate }
+                ?: orderedRing.firstOrNull { it != lastAuto }
+                ?: LAVENDER
         }
     }
 }

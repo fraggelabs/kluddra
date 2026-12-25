@@ -23,8 +23,10 @@ import {
   deleteNoteLocal,
   deleteShoppingItemLocal,
   enqueueMutation,
+  enqueueMutationSuperseding,
   getAllNotes,
   getAllShoppingItems,
+  getNoteById,
   getOutboxMutations,
   getSyncMeta,
   putNotes,
@@ -32,6 +34,7 @@ import {
   saveSyncMeta,
 } from './lib/db';
 import { detectDefaultLocale, getTranslations } from './lib/i18n';
+import { pickSmartAutoColor } from './lib/noteFormatting';
 import { runSyncNow } from './lib/syncEngine';
 import { newUUIDv7 } from './lib/uuidv7';
 import type {
@@ -264,14 +267,25 @@ export function App() {
     };
   }, [authenticated, triggerSync]);
 
-  // Note creation helper
+  // Note creation helper with smart auto-color avoiding neighboring cards & similar hue families
   const handleCreateNote = useCallback(() => {
     const now = Date.now();
+    const active = notes
+      .filter((n) => !n.trashed_at && !n.purged_at)
+      .sort((a, b) => b.updated_at - a.updated_at);
+    const unpinned = active.filter((n) => !n.is_pinned);
+    const neighborColors = (unpinned.length > 0 ? unpinned : active)
+      .slice(0, 8)
+      .map((n) => n.color || 'lavender');
+    const lastAuto = localStorage.getItem('kluddra_last_auto_color');
+    const smartColor = pickSmartAutoColor(neighborColors, lastAuto);
+    localStorage.setItem('kluddra_last_auto_color', smartColor);
+
     const draft: Note = {
       id: newUUIDv7(),
       title: '',
       body: '',
-      color: 'lavender',
+      color: smartColor,
       is_pinned: false,
       is_read_only: false,
       version: 0,
@@ -285,7 +299,7 @@ export function App() {
     setSelectedNoteId(draft.id);
     setTab('notes');
     void putNotes([draft]);
-  }, []);
+  }, [notes]);
 
   // Desktop keyboard shortcuts (Ctrl+N, Ctrl+K)
   useEffect(() => {
@@ -331,11 +345,11 @@ export function App() {
   };
 
   // ============================================================================
-  // NOTE MUTATIONS (Offline-First Optimistic + Outbox Queue)
+  // NOTE MUTATIONS (Offline-First Optimistic + Authoritative IndexedDB Version)
   // ============================================================================
   const handleSaveNoteContent = useCallback(
     async (noteId: string, title: string, body: string) => {
-      const current = notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
       if (!current || current.is_read_only) return;
       const now = Date.now();
       const updated: Note = { ...current, title, body, updated_at: now, trashed_at: null };
@@ -344,7 +358,7 @@ export function App() {
 
       if (title.trim() === '' && body.trim() === '') return;
 
-      await enqueueMutation({
+      await enqueueMutationSuperseding({
         mutation_id: newUUIDv7(),
         entity: 'note',
         op: 'upsert',
@@ -361,7 +375,8 @@ export function App() {
         },
         created_at: now,
       });
-      setPendingCount((c) => c + 1);
+      const outbox = await getOutboxMutations();
+      setPendingCount(outbox.length);
       scheduleSync(1000);
     },
     [notes, scheduleSync]
@@ -369,7 +384,7 @@ export function App() {
 
   const handleChangeNoteColor = useCallback(
     async (noteId: string, color: NoteColorKey) => {
-      const current = notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
       const updated: Note = { ...current, color };
@@ -378,7 +393,7 @@ export function App() {
 
       if (current.version === 0 && current.title.trim() === '' && current.body.trim() === '') return;
 
-      await enqueueMutation({
+      await enqueueMutationSuperseding({
         mutation_id: newUUIDv7(),
         entity: 'note',
         op: 'set_color',
@@ -387,7 +402,8 @@ export function App() {
         payload: { color },
         created_at: now,
       });
-      setPendingCount((c) => c + 1);
+      const outbox = await getOutboxMutations();
+      setPendingCount(outbox.length);
       scheduleSync(300);
     },
     [notes, scheduleSync]
@@ -395,7 +411,7 @@ export function App() {
 
   const handleToggleNotePin = useCallback(
     async (noteId: string, nextPinned: boolean) => {
-      const current = notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
       const updated: Note = { ...current, is_pinned: nextPinned };
@@ -404,7 +420,7 @@ export function App() {
 
       if (current.version === 0 && current.title.trim() === '' && current.body.trim() === '') return;
 
-      await enqueueMutation({
+      await enqueueMutationSuperseding({
         mutation_id: newUUIDv7(),
         entity: 'note',
         op: 'set_pin',
@@ -413,7 +429,8 @@ export function App() {
         payload: { value: nextPinned },
         created_at: now,
       });
-      setPendingCount((c) => c + 1);
+      const outbox = await getOutboxMutations();
+      setPendingCount(outbox.length);
       scheduleSync(300);
     },
     [notes, scheduleSync]
@@ -421,7 +438,7 @@ export function App() {
 
   const handleToggleNoteLock = useCallback(
     async (noteId: string, nextLocked: boolean) => {
-      const current = notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
       const updated: Note = { ...current, is_read_only: nextLocked };
@@ -430,7 +447,7 @@ export function App() {
 
       if (current.version === 0 && current.title.trim() === '' && current.body.trim() === '') return;
 
-      await enqueueMutation({
+      await enqueueMutationSuperseding({
         mutation_id: newUUIDv7(),
         entity: 'note',
         op: 'set_lock',
@@ -439,7 +456,8 @@ export function App() {
         payload: { value: nextLocked },
         created_at: now,
       });
-      setPendingCount((c) => c + 1);
+      const outbox = await getOutboxMutations();
+      setPendingCount(outbox.length);
       scheduleSync(300);
     },
     [notes, scheduleSync]
@@ -447,7 +465,7 @@ export function App() {
 
   const handleTrashNote = useCallback(
     async (noteId: string) => {
-      const current = notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
 
@@ -473,7 +491,8 @@ export function App() {
         payload: {},
         created_at: now,
       });
-      setPendingCount((c) => c + 1);
+      const outbox = await getOutboxMutations();
+      setPendingCount(outbox.length);
       scheduleSync(300);
     },
     [notes, selectedNoteId, scheduleSync]

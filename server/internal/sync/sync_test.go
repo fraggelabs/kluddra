@@ -329,3 +329,185 @@ func TestSameBatchColorAndUpsertDoesNotCreateConflictCopy(t *testing.T) {
 		t.Fatalf("expected single updated note with no conflict copy, got %+v", notes)
 	}
 }
+
+func TestMetadataBumpOnOtherDeviceDoesNotCauseContentConflict(t *testing.T) {
+	ctx := context.Background()
+	_, svc, user := setupSyncEnv(t)
+
+	created, err := svc.CreateNote(ctx, user.ID, "", "Packlista", "Pass", "lavender", false, false)
+	if err != nil {
+		t.Fatalf("create note: %v", err)
+	}
+
+	// Device A only changes pin + color (bumps version 1 -> 2 -> 3, but NOT content_version!).
+	_, err = svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Windows Edge",
+		Mutations: []model.SyncMutation{
+			{
+				MutationID:  id.NewUUIDv7(),
+				Entity:      "note",
+				Op:          "set_pin",
+				EntityID:    created.ID,
+				BaseVersion: 1,
+				Payload:     mustRaw(t, map[string]any{"value": true}),
+			},
+			{
+				MutationID:  id.NewUUIDv7(),
+				Entity:      "note",
+				Op:          "set_color",
+				EntityID:    created.ID,
+				BaseVersion: 1,
+				Payload:     mustRaw(t, map[string]any{"color": "sky"}),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("device A metadata push: %v", err)
+	}
+
+	// Device B pushes body edit from base_version=1 -> must apply cleanly without conflict copy!
+	resB, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Galaxy S25",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    created.ID,
+			BaseVersion: 1,
+			Payload:     mustRaw(t, map[string]any{"title": "Packlista", "body": "Pass\nLaddare", "color": "sky", "is_pinned": true}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("device B push: %v", err)
+	}
+	if resB.Results[0].Status != "applied" || resB.Results[0].ConflictCopy != nil {
+		t.Fatalf("expected clean apply after metadata-only bump, got %+v", resB.Results[0])
+	}
+	notes, _ := svc.ListNotes(ctx, user.ID, false)
+	if len(notes) != 1 || notes[0].Body != "Pass\nLaddare" {
+		t.Fatalf("expected single updated note, got %+v", notes)
+	}
+}
+
+func TestSameDeviceSequentialEditNeverSelfConflicts(t *testing.T) {
+	ctx := context.Background()
+	_, svc, user := setupSyncEnv(t)
+
+	noteID := id.NewUUIDv7()
+	_, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Galaxy S25",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 0,
+			Payload:     mustRaw(t, map[string]any{"title": "Handla", "body": "Rad 1", "updated_at": 1000}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("initial push: %v", err)
+	}
+
+	// Push v1 -> v2 from Galaxy S25
+	_, err = svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Galaxy S25",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 1,
+			Payload:     mustRaw(t, map[string]any{"title": "Handla", "body": "Rad 1\nRad 2", "updated_at": 2000}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("second push: %v", err)
+	}
+
+	// Same device sends a stale base_version=1 revision (e.g. race during typing) -> NEVER self-conflict!
+	res3, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Galaxy S25",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 1,
+			Payload:     mustRaw(t, map[string]any{"title": "Handla", "body": "Rad 1\nRad 2\nRad 3", "updated_at": 3000}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("third push: %v", err)
+	}
+	if res3.Results[0].Status != "applied" || res3.Results[0].ConflictCopy != nil {
+		t.Fatalf("expected same-device sequential push to apply cleanly, got %+v", res3.Results[0])
+	}
+	notes, _ := svc.ListNotes(ctx, user.ID, false)
+	if len(notes) != 1 || notes[0].Body != "Rad 1\nRad 2\nRad 3" {
+		t.Fatalf("expected single note with latest text, got %+v", notes)
+	}
+}
+
+func TestRealTwoDeviceConflictKeepsNewerEditInMainNote(t *testing.T) {
+	ctx := context.Background()
+	_, svc, user := setupSyncEnv(t)
+
+	noteID := id.NewUUIDv7()
+	_, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Phone",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 0,
+			Payload:     mustRaw(t, map[string]any{"title": "Buggar", "body": "Bas", "updated_at": 1000}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// PC edits at t=2000 -> v2
+	_, err = svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Windows Edge",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 1,
+			Payload:     mustRaw(t, map[string]any{"title": "Buggar", "body": "PC text", "updated_at": 2000}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("pc push: %v", err)
+	}
+
+	// Phone edits offline LATER at t=5000 from stale base_version=1 -> main note keeps newer Phone text,
+	// conflict copy preserves older PC text (zero data loss AND phone's new text stays in original note!).
+	res, err := svc.Push(ctx, user.ID, model.SyncPushRequest{
+		ClientDevice: "Phone",
+		Mutations: []model.SyncMutation{{
+			MutationID:  id.NewUUIDv7(),
+			Entity:      "note",
+			Op:          "upsert",
+			EntityID:    noteID,
+			BaseVersion: 1,
+			Payload:     mustRaw(t, map[string]any{"title": "Buggar", "body": "Ny telefon-text", "updated_at": 5000}),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("phone push: %v", err)
+	}
+	if res.Results[0].Status != "conflict_copy_created" || res.Results[0].Note == nil || res.Results[0].ConflictCopy == nil {
+		t.Fatalf("expected conflict_copy_created with both note and conflictCopy, got %+v", res.Results[0])
+	}
+	if res.Results[0].Note.Body != "Ny telefon-text" {
+		t.Fatalf("expected main note to keep newer edit, got %q", res.Results[0].Note.Body)
+	}
+	if res.Results[0].ConflictCopy.Body != "PC text" {
+		t.Fatalf("expected conflict copy to preserve older edit, got %q", res.Results[0].ConflictCopy.Body)
+	}
+}

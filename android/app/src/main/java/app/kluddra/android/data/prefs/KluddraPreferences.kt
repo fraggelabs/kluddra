@@ -173,6 +173,13 @@ class KluddraPreferences(
         dataStore.edit { it[KEY_NOTES_SORT_ORDER] = order.name }
     }
 
+    suspend fun getLastAutoNoteColor(): String? =
+        dataStore.data.first()[KEY_LAST_AUTO_NOTE_COLOR]
+
+    suspend fun setLastAutoNoteColor(colorKey: String) {
+        dataStore.edit { it[KEY_LAST_AUTO_NOTE_COLOR] = colorKey }
+    }
+
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -185,5 +192,6 @@ class KluddraPreferences(
         val KEY_ENC_ACCESS_TOKEN = stringPreferencesKey("enc_access_token")
         val KEY_ENC_REFRESH_TOKEN = stringPreferencesKey("enc_refresh_token")
         val KEY_LOCAL_ONLY_MODE = booleanPreferencesKey("local_only_mode")
+        val KEY_LAST_AUTO_NOTE_COLOR = stringPreferencesKey("last_auto_note_color")
     }
 }

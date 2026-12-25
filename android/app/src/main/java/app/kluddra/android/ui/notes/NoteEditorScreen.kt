@@ -603,14 +603,16 @@ fun NoteEditorScreen(
                                 when (block.type) {
                                     NoteBlockType.CHECKBOX -> {
                                         Row(
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalAlignment = Alignment.Top,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Icon(
                                                 imageVector = if (block.isChecked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier
+                                                    .padding(top = 1.dp)
+                                                    .size(22.dp)
                                             )
                                             Text(
                                                 text = NoteFormatting.renderInlineBold(block.text),
@@ -1068,7 +1070,7 @@ private fun NoteBlockRow(
                     text = "$numberedOrdinal.",
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 2.dp, end = 4.dp)
+                    modifier = Modifier.padding(end = 4.dp)
                 )
             }
             NoteBlockType.PARAGRAPH -> Unit
@@ -1077,7 +1079,7 @@ private fun NoteBlockRow(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(top = if (block.type == NoteBlockType.CHECKBOX) 3.dp else 0.dp)
+                .padding(top = if (block.type == NoteBlockType.CHECKBOX) 5.dp else 0.dp)
         ) {
             if (showEmptyHint) {
                 Text(

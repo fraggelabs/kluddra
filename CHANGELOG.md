@@ -7,6 +7,20 @@ Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on G
 
 ---
 
+## [1.1.2] — 2026-12-25
+
+### Sync & Reliability (Server, Android & Web)
+- **Eliminated remaining false conflict copies & prevented typed text from being pushed into conflict copies:**
+  - **Server (`005_sync_conflict_hardening.sql`):** Tracks `content_version` and `last_edited_device` separately from metadata-only bumps (`set_color`, `set_pin`, `set_lock`), preventing false conflicts after metadata changes or sequential edits from the same device. On genuine two-device offline conflicts on unlocked notes, the newer edit now stays in the main note while the older revision is preserved in the conflict copy (zero data loss; locked notes remain immutable).
+  - **Android:** Moved all `NoteRepository` and `ShoppingRepository` reads inside Room `withTransaction` blocks to eliminate version-regression races with `SyncEngine`, and made `NoteEditorViewModel` refresh clean synced updates in an already-open editor when no local edits are pending.
+  - **Web App:** Mutations now read the authoritative latest `version` directly from IndexedDB (`getNoteById`), supersede duplicate outbox ops atomically, and `pull` skips overwriting notes with pending local mutations.
+
+### Android & Web UI
+- **Improved smart automatic note color picker:** Now remembers the last auto-assigned color persistently across note creations, rotates forward around an interleaved high-contrast palette, avoids visually similar hue families (`Rose`/`Salmon`/`Peach`, `Mint`/`Pistachio`, `Butter`/`Sand`) of the top unpinned neighbors, and brings the exact same smart auto-color logic to the Web App.
+- **Fixed vertical alignment for checklist & numbered list text in the editor:** Aligned numbered list ordinals to the exact same baseline as the text input (`0 dp` top offset on Android & matched `1rem / 1.52` line-height on Web) and nudged Android checklist text down to `5 dp` top padding so text aligns optically with the checkbox icon.
+
+---
+
 ## [1.1.1] — 2026-12-21
 
 ### Android

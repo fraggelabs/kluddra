@@ -238,3 +238,80 @@ export function splitIntoMasonryColumns<T extends { title: string; body: string 
   }
   return [left, right];
 }
+
+type ColorFamily = 'purple' | 'green' | 'blue' | 'warm' | 'yellow' | 'neutral';
+
+const AUTO_COLOR_PALETTE = [
+  'lavender',
+  'butter',
+  'sky',
+  'rose',
+  'pistachio',
+  'peach',
+  'mint',
+  'salmon',
+  'sand',
+] as const;
+
+export type AutoNoteColorKey = (typeof AUTO_COLOR_PALETTE)[number];
+
+const COLOR_FAMILY: Record<string, ColorFamily> = {
+  lavender: 'purple',
+  pistachio: 'green',
+  mint: 'green',
+  sky: 'blue',
+  rose: 'warm',
+  salmon: 'warm',
+  peach: 'warm',
+  butter: 'yellow',
+  sand: 'yellow',
+  neutral: 'neutral',
+};
+
+/**
+ * Picks a visually distinct color for a new note (mirrors Android NoteColor.pickAvoidingNeighbors):
+ * advances forward from lastAutoColorKey around a high-contrast ring while avoiding both exact
+ * colors and visually similar hue families of the top neighboring unpinned notes.
+ */
+export function pickSmartAutoColor(
+  neighborColorKeys: string[],
+  lastAutoColorKey?: string | null
+): AutoNoteColorKey {
+  const norm = (k?: string | null) => (k ?? '').trim().toLowerCase();
+  const isAuto = (k: string): k is AutoNoteColorKey =>
+    (AUTO_COLOR_PALETTE as readonly string[]).includes(k);
+
+  const lastKey = norm(lastAutoColorKey);
+  const lastAuto = isAuto(lastKey) ? lastKey : null;
+
+  const neighbors = neighborColorKeys
+    .slice(0, 3)
+    .map(norm)
+    .filter(isAuto);
+
+  const forbiddenColors = new Set<string>(neighbors);
+  if (lastAuto) forbiddenColors.add(lastAuto);
+
+  const forbiddenFamilies = new Set<ColorFamily>();
+  for (const n of neighbors.slice(0, 2)) {
+    forbiddenFamilies.add(COLOR_FAMILY[n]);
+  }
+  if (lastAuto) forbiddenFamilies.add(COLOR_FAMILY[lastAuto]);
+
+  const startIdx = lastAuto ? (AUTO_COLOR_PALETTE.indexOf(lastAuto) + 1) % AUTO_COLOR_PALETTE.length : 0;
+  const ring: AutoNoteColorKey[] = [];
+  for (let i = 0; i < AUTO_COLOR_PALETTE.length; i++) {
+    ring.push(AUTO_COLOR_PALETTE[(startIdx + i) % AUTO_COLOR_PALETTE.length]);
+  }
+
+  const tier1 = ring.find((c) => !forbiddenColors.has(c) && !forbiddenFamilies.has(COLOR_FAMILY[c]));
+  if (tier1) return tier1;
+
+  const tier2 = ring.find(
+    (c) => !forbiddenColors.has(c) && (!lastAuto || COLOR_FAMILY[c] !== COLOR_FAMILY[lastAuto])
+  );
+  if (tier2) return tier2;
+
+  const immediate = neighbors[0] ?? null;
+  return ring.find((c) => c !== lastAuto && c !== immediate) ?? ring.find((c) => c !== lastAuto) ?? 'lavender';
+}

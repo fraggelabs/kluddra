@@ -132,12 +132,30 @@ class NoteFormattingTest {
     }
 
     @Test
-    fun `smart neighbor color picker avoids immediate neighboring colors`() {
-        val picked = NoteColor.pickAvoidingNeighbors(listOf("lavender", "pistachio", "salmon"))
+    fun `smart neighbor color picker avoids immediate neighboring colors and similar families`() {
+        val picked = NoteColor.pickAvoidingNeighbors(
+            neighborColorKeys = listOf("lavender", "pistachio", "salmon"),
+            lastAutoColorKey = "lavender"
+        )
         assertNotEquals(NoteColor.LAVENDER, picked)
         assertNotEquals(NoteColor.PISTACHIO, picked)
+        assertNotEquals(NoteColor.MINT, picked) // Same GREEN family as pistachio
         assertNotEquals(NoteColor.SALMON, picked)
         assertTrue(picked in NoteColor.autoPalette)
+
+        // Simulating 9 consecutive auto-created notes with 8+ existing notes must NEVER repeat
+        // the previous color OR previous hue family back-to-back!
+        val history = mutableListOf("lavender", "sky", "rose", "butter", "pistachio", "peach", "mint", "sand")
+        var lastAuto: String? = "lavender"
+        repeat(9) {
+            val next = NoteColor.pickAvoidingNeighbors(history, lastAutoColorKey = lastAuto)
+            val prev = NoteColor.fromKey(lastAuto)
+            assertNotEquals(prev, next)
+            assertNotEquals(prev.family, next.family)
+            history.add(0, next.key)
+            if (history.size > 8) history.removeAt(history.lastIndex)
+            lastAuto = next.key
+        }
     }
 
     @Test

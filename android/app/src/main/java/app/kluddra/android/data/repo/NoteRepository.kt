@@ -109,6 +109,8 @@ class NoteRepository(
 
     suspend fun pickSmartNewNoteColor(): String {
         val slots = noteDao.getRecentActiveColorSlots(limit = 8)
+        // New notes land at the top of the unpinned section, so prioritize unpinned neighbors
+        // and only fall back to pinned notes if the user has no unpinned notes yet.
         val unpinnedColors = slots
             .filter { !it.isPinned }
             .map { NoteColor.resolveForNote(it.color, it.id).key }
@@ -117,11 +119,18 @@ class NoteRepository(
         } else {
             slots.map { NoteColor.resolveForNote(it.color, it.id).key }
         }
-        return NoteColor.pickAvoidingNeighbors(neighbors).key
+        val lastAuto = preferences.getLastAutoNoteColor()
+        val picked = NoteColor.pickAvoidingNeighbors(
+            neighborColorKeys = neighbors,
+            lastAutoColorKey = lastAuto
+        )
+        preferences.setLastAutoNoteColor(picked.key)
+        return picked.key
     }
 
     /**
-     * Saves note locally and enqueues an idempotent sync mutation.
+     * Saves note locally and enqueues an idempotent sync mutation atomically inside a Room
+     * transaction so SyncEngine version bumps can never race with reads of `existing.version`.
      * - Never persists an empty brand-new note.
      * - Refuses content edits while note is write-protected (isReadOnly == true).
      */
@@ -132,63 +141,59 @@ class NoteRepository(
         color: String = "",
         isPinned: Boolean = false
     ): NoteEntity? {
-        val existing = noteDao.getNoteById(id)
-        if (existing?.isReadOnly == true) {
-            return existing
-        }
-
-        val isEmpty = title.isBlank() && body.isBlank()
-        if (isEmpty && existing == null) {
-            return null
-        }
-        val resolvedColor = color.ifBlank { existing?.color.orEmpty() }
-        if (existing != null &&
-            existing.title == title &&
-            existing.body == body &&
-            existing.color == resolvedColor &&
-            existing.isPinned == isPinned
-        ) {
-            return existing
-        }
-
-        val now = System.currentTimeMillis()
-        val updated = NoteEntity(
-            id = id,
-            title = title,
-            body = body,
-            color = resolvedColor,
-            isPinned = existing?.isPinned ?: isPinned,
-            isReadOnly = existing?.isReadOnly ?: false,
-            version = existing?.version ?: 0L,
-            serverSeq = existing?.serverSeq ?: 0L,
-            conflictOfNoteId = existing?.conflictOfNoteId,
-            createdAt = existing?.createdAt ?: now,
-            updatedAt = now,
-            trashedAt = null,
-            purgedAt = null,
-            isDirty = true
-        )
-
         val signedIn = preferences.isSignedInOnce()
-        val payload = if (signedIn) {
-            json.encodeToString(
-                NoteUpsertPayloadDto(
-                    title = updated.title,
-                    body = updated.body,
-                    color = updated.color,
-                    isPinned = updated.isPinned,
-                    isReadOnly = updated.isReadOnly,
-                    createdAt = updated.createdAt,
-                    updatedAt = updated.updatedAt
-                )
-            )
-        } else {
-            ""
-        }
+        var didMutate = false
+        val result: NoteEntity? = db.withTransaction {
+            val existing = noteDao.getNoteById(id)
+            if (existing?.isReadOnly == true) {
+                return@withTransaction existing
+            }
 
-        db.withTransaction {
+            val isEmpty = title.isBlank() && body.isBlank()
+            if (isEmpty && existing == null) {
+                return@withTransaction null
+            }
+            val resolvedColor = color.ifBlank { existing?.color.orEmpty() }
+            if (existing != null &&
+                existing.title == title &&
+                existing.body == body &&
+                existing.color == resolvedColor &&
+                existing.isPinned == isPinned
+            ) {
+                return@withTransaction existing
+            }
+
+            val now = System.currentTimeMillis()
+            val updated = NoteEntity(
+                id = id,
+                title = title,
+                body = body,
+                color = resolvedColor,
+                isPinned = existing?.isPinned ?: isPinned,
+                isReadOnly = existing?.isReadOnly ?: false,
+                version = existing?.version ?: 0L,
+                serverSeq = existing?.serverSeq ?: 0L,
+                conflictOfNoteId = existing?.conflictOfNoteId,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+                trashedAt = null,
+                purgedAt = null,
+                isDirty = true
+            )
+
             noteDao.upsert(updated)
             if (signedIn) {
+                val payload = json.encodeToString(
+                    NoteUpsertPayloadDto(
+                        title = updated.title,
+                        body = updated.body,
+                        color = updated.color,
+                        isPinned = updated.isPinned,
+                        isReadOnly = updated.isReadOnly,
+                        createdAt = updated.createdAt,
+                        updatedAt = updated.updatedAt
+                    )
+                )
                 syncDao.deleteSuperseded("note", id, "upsert")
                 syncDao.enqueue(
                     PendingMutationEntity(
@@ -202,21 +207,23 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
+            updated
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 1_200L)
         }
-        return updated
+        return result
     }
 
     suspend fun setColor(id: String, color: String) {
-        val existing = noteDao.getNoteById(id) ?: return
-        if (existing.color == color) return
-        val now = System.currentTimeMillis()
-        val updated = existing.copy(color = color, isDirty = true)
         val signedIn = preferences.isSignedInOnce()
-
+        var didMutate = false
         db.withTransaction {
+            val existing = noteDao.getNoteById(id) ?: return@withTransaction
+            if (existing.color == color) return@withTransaction
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(color = color, isDirty = true)
             noteDao.upsert(updated)
             if (signedIn) {
                 val payload = json.encodeToString(ColorPayloadDto(color))
@@ -233,20 +240,21 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
     }
 
     suspend fun setPinned(id: String, pinned: Boolean) {
-        val existing = noteDao.getNoteById(id) ?: return
-        if (existing.isPinned == pinned) return
-        val now = System.currentTimeMillis()
-        val updated = existing.copy(isPinned = pinned, isDirty = true)
         val signedIn = preferences.isSignedInOnce()
-
+        var didMutate = false
         db.withTransaction {
+            val existing = noteDao.getNoteById(id) ?: return@withTransaction
+            if (existing.isPinned == pinned) return@withTransaction
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(isPinned = pinned, isDirty = true)
             noteDao.upsert(updated)
             if (signedIn) {
                 val payload = json.encodeToString(FlagPayloadDto(pinned))
@@ -263,20 +271,21 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
     }
 
     suspend fun setReadOnly(id: String, readOnly: Boolean) {
-        val existing = noteDao.getNoteById(id) ?: return
-        if (existing.isReadOnly == readOnly) return
-        val now = System.currentTimeMillis()
-        val updated = existing.copy(isReadOnly = readOnly, isDirty = true)
         val signedIn = preferences.isSignedInOnce()
-
+        var didMutate = false
         db.withTransaction {
+            val existing = noteDao.getNoteById(id) ?: return@withTransaction
+            if (existing.isReadOnly == readOnly) return@withTransaction
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(isReadOnly = readOnly, isDirty = true)
             noteDao.upsert(updated)
             if (signedIn) {
                 val payload = json.encodeToString(FlagPayloadDto(readOnly))
@@ -293,19 +302,20 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
     }
 
     suspend fun moveToTrash(id: String) {
-        val existing = noteDao.getNoteById(id) ?: return
-        val now = System.currentTimeMillis()
-        val trashed = existing.copy(trashedAt = now, isPinned = false, isDirty = true)
         val signedIn = preferences.isSignedInOnce()
-
+        var didMutate = false
         db.withTransaction {
+            val existing = noteDao.getNoteById(id) ?: return@withTransaction
+            val now = System.currentTimeMillis()
+            val trashed = existing.copy(trashedAt = now, isPinned = false, isDirty = true)
             noteDao.upsert(trashed)
             if (signedIn) {
                 syncDao.enqueue(
@@ -320,19 +330,20 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
     }
 
     suspend fun restoreFromTrash(id: String) {
-        val existing = noteDao.getNoteById(id) ?: return
-        val now = System.currentTimeMillis()
-        val restored = existing.copy(trashedAt = null, isDirty = true)
         val signedIn = preferences.isSignedInOnce()
-
+        var didMutate = false
         db.withTransaction {
+            val existing = noteDao.getNoteById(id) ?: return@withTransaction
+            val now = System.currentTimeMillis()
+            val restored = existing.copy(trashedAt = null, isDirty = true)
             noteDao.upsert(restored)
             if (signedIn) {
                 syncDao.enqueue(
@@ -347,26 +358,27 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
     }
 
     suspend fun purgeNote(id: String) {
-        val existing = noteDao.getNoteById(id) ?: return
-        val now = System.currentTimeMillis()
-        val purged = existing.copy(
-            title = "",
-            body = "",
-            isPinned = false,
-            trashedAt = existing.trashedAt ?: now,
-            purgedAt = now,
-            isDirty = true
-        )
         val signedIn = preferences.isSignedInOnce()
-
+        var didMutate = false
         db.withTransaction {
+            val existing = noteDao.getNoteById(id) ?: return@withTransaction
+            val now = System.currentTimeMillis()
+            val purged = existing.copy(
+                title = "",
+                body = "",
+                isPinned = false,
+                trashedAt = existing.trashedAt ?: now,
+                purgedAt = now,
+                isDirty = true
+            )
             noteDao.upsert(purged)
             if (signedIn) {
                 syncDao.enqueue(
@@ -381,8 +393,9 @@ class NoteRepository(
                     )
                 )
             }
+            didMutate = true
         }
-        if (signedIn) {
+        if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
     }

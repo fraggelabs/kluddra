@@ -3,6 +3,7 @@ import {
   advanceOutboxBaseVersion,
   clearAllLocalData,
   getOutboxMutations,
+  getPendingEntityIds,
   getSyncMeta,
   putNotes,
   putShoppingItems,
@@ -142,11 +143,16 @@ async function executeSync(): Promise<SyncRunOutcome> {
       instanceId = pull.instance_id || instanceId;
       if (pull.server_version) serverVersion = pull.server_version;
 
+      const pendingNoteIds = await getPendingEntityIds('note');
+      const pendingShoppingIds = await getPendingEntityIds('shopping_item');
+
       if (pull.notes.length > 0) {
-        await putNotes(pull.notes);
+        const safeNotes = pull.notes.filter((n) => !pendingNoteIds.has(n.id));
+        if (safeNotes.length > 0) await putNotes(safeNotes);
       }
       if (pull.shopping_items.length > 0) {
-        await putShoppingItems(pull.shopping_items);
+        const safeItems = pull.shopping_items.filter((i) => !pendingShoppingIds.has(i.id));
+        if (safeItems.length > 0) await putShoppingItems(safeItems);
       }
 
       let maxSeq = sinceSeq;

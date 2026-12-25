@@ -54,12 +54,16 @@ class NoteEditorViewModel(
     private var autoSaveJob: Job? = null
     private var observeJob: Job? = null
     private var nextBlockUid = 1
+    private var localEditGeneration = 0L
+    private var lastSavedGeneration = 0L
 
     private fun newUid(): String = "blk_${nextBlockUid++}"
 
     fun openNote(noteId: String?, initialTitle: String = "", initialBody: String = "") {
         autoSaveJob?.cancel()
         observeJob?.cancel()
+        localEditGeneration = 0L
+        lastSavedGeneration = 0L
 
         if (noteId.isNullOrBlank()) {
             val freshId = UuidV7.generate()
@@ -118,6 +122,16 @@ class NoteEditorViewModel(
                             isLoaded = true
                         )
                     } else {
+                        val hasPendingLocalEdits = localEditGeneration > lastSavedGeneration
+                        val shouldRefreshContent = entity.isReadOnly ||
+                            (!entity.isDirty && !hasPendingLocalEdits &&
+                                (entity.title != current.title || entity.body != current.serializedBody))
+                        val nextBlocks = if (shouldRefreshContent) {
+                            NoteFormatting.parseEditorBlocks(entity.body).map { it.copy(uid = newUid()) }
+                        } else {
+                            current.blocks
+                        }
+                        val nextDerived = if (shouldRefreshContent) NoteFormatting.autoGenerateTitle(entity.body) else ""
                         current.copy(
                             colorKey = NoteColor.resolveForNote(entity.color, entity.id).key,
                             isPinned = entity.isPinned,
@@ -125,8 +139,13 @@ class NoteEditorViewModel(
                             isConflictCopy = entity.conflictOfNoteId != null,
                             createdAt = entity.createdAt,
                             updatedAt = entity.updatedAt,
-                            title = if (entity.isReadOnly) entity.title else current.title,
-                            blocks = if (entity.isReadOnly) NoteFormatting.parseEditorBlocks(entity.body) else current.blocks
+                            title = if (shouldRefreshContent) entity.title else current.title,
+                            hasManualTitle = if (shouldRefreshContent) {
+                                entity.title.isNotBlank() && entity.title != nextDerived
+                            } else {
+                                current.hasManualTitle
+                            },
+                            blocks = nextBlocks
                         )
                     }
                 }
@@ -467,6 +486,7 @@ class NoteEditorViewModel(
         val body = state.serializedBody
         if (state.title.isBlank() && body.isBlank()) return
         val finalTitle = state.effectiveTitleForSave
+        val targetGen = localEditGeneration
         viewModelScope.launch {
             noteRepository.saveNote(
                 id = state.noteId,
@@ -475,6 +495,9 @@ class NoteEditorViewModel(
                 color = state.colorKey,
                 isPinned = state.isPinned
             )
+            if (targetGen > lastSavedGeneration) {
+                lastSavedGeneration = targetGen
+            }
         }
     }
 
@@ -484,6 +507,8 @@ class NoteEditorViewModel(
     }
 
     private fun scheduleAutoSave() {
+        localEditGeneration++
+        val targetGen = localEditGeneration
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch {
             delay(450L)
@@ -497,6 +522,9 @@ class NoteEditorViewModel(
                     color = state.colorKey,
                     isPinned = state.isPinned
                 )
+                if (targetGen > lastSavedGeneration) {
+                    lastSavedGeneration = targetGen
+                }
                 if (saved != null) {
                     _uiState.update { current ->
                         if (current.noteId == saved.id) {

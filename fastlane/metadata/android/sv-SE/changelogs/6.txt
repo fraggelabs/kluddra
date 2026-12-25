@@ -1,0 +1,4 @@
+Nyheter i 1.1.2:
+• Härdad synk på Server, Android & Webb som eliminerar falska konfliktkopior och behåller din senaste text i originalanteckningen vid riktiga två-enhetskonflikter
+• Smartare automatisk färgväljare som minns senast valda färg och undviker snarlika färgfamiljer (nu även i webbappen)
+• Fixade vertikal linjering av text i checklistor och numrerade listor i redigeraren
