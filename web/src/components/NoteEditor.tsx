@@ -65,17 +65,20 @@ export function NoteEditor({
   const [showColors, setShowColors] = useState(false);
   const [dirty, setDirty] = useState(false);
 
+  const editorCardRef = useRef<HTMLDivElement>(null);
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const saveTimerRef = useRef<number | null>(null);
   const pendingSaveRef = useRef<{ noteId: string; title: string; body: string } | null>(null);
   const latestLocalRef = useRef({ title, blocks });
   latestLocalRef.current = { title, blocks };
+  const onSaveContentRef = useRef(onSaveContent);
+  onSaveContentRef.current = onSaveContent;
   const lastNoteIdRef = useRef(note.id);
   const lastSyncedVersionRef = useRef(`${note.id}:${note.version}:${note.updated_at}`);
 
-  // Reset editor state when switching notes OR when an external sync changes actual content while not dirty.
-  // Never remount/re-parse blocks when our own auto-save or server ack bumps updated_at/version with identical text,
-  // otherwise generating new block UIDs would unmount the focused <input> and drop the user's cursor!
+  // Reset editor state ONLY when switching notes OR when an external sync from another device
+  // delivers different content while the user is NOT actively focused/typing in this editor.
+  // Never remount <input> elements during auto-save or background sync!
   useEffect(() => {
     const versionKey = `${note.id}:${note.version}:${note.updated_at}`;
     const switched = lastNoteIdRef.current !== note.id;
@@ -88,7 +91,7 @@ export function NoteEditor({
       if (pendingSaveRef.current) {
         const p = pendingSaveRef.current;
         pendingSaveRef.current = null;
-        onSaveContent(p.noteId, p.title, p.body);
+        onSaveContentRef.current(p.noteId, p.title, p.body);
       }
       setTitle(note.title);
       setBlocks(parseBlocks(note.body));
@@ -100,19 +103,30 @@ export function NoteEditor({
       return;
     }
 
-    if (!dirty && versionKey !== lastSyncedVersionRef.current) {
+    if (versionKey !== lastSyncedVersionRef.current) {
       lastSyncedVersionRef.current = versionKey;
+      const isActivelyFocused = Boolean(
+        editorCardRef.current &&
+          document.activeElement &&
+          editorCardRef.current.contains(document.activeElement)
+      );
+      if (dirty || pendingSaveRef.current !== null || isActivelyFocused) {
+        return;
+      }
       const curTitle = latestLocalRef.current.title;
       const curBody = serializeBlocks(latestLocalRef.current.blocks);
       if (note.title !== curTitle || note.body !== curBody) {
         setTitle(note.title);
-        setBlocks(parseBlocks(note.body));
-        setActiveBlockIndex(0);
+        // Preserve existing block UIDs by index so React never unnecessarily unmounts <input> nodes
+        setBlocks((prev) => {
+          const parsed = parseBlocks(note.body);
+          return parsed.map((b, i) => (prev[i] ? { ...b, uid: prev[i].uid } : b));
+        });
       }
     }
-  }, [note.id, note.title, note.body, note.version, note.updated_at, dirty, onSaveContent]);
+  }, [note.id, note.title, note.body, note.version, note.updated_at, dirty]);
 
-  // Flush any pending save on unmount so the last 350ms of typing is never lost
+  // Flush any pending save ONLY on true component unmount (empty deps via onSaveContentRef)
   useEffect(() => {
     return () => {
       if (saveTimerRef.current !== null) {
@@ -122,10 +136,10 @@ export function NoteEditor({
       if (pendingSaveRef.current) {
         const p = pendingSaveRef.current;
         pendingSaveRef.current = null;
-        onSaveContent(p.noteId, p.title, p.body);
+        onSaveContentRef.current(p.noteId, p.title, p.body);
       }
     };
-  }, [onSaveContent]);
+  }, []);
 
   const scheduleSave = (nextTitle: string, nextBlocks: NoteBlock[]) => {
     if (note.is_read_only) return;
@@ -139,7 +153,7 @@ export function NoteEditor({
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
       pendingSaveRef.current = null;
-      onSaveContent(targetId, nextTitle, serialized);
+      onSaveContentRef.current(targetId, nextTitle, serialized);
       setDirty(false);
     }, 350);
   };
@@ -279,7 +293,7 @@ export function NoteEditor({
   const activeBlock = blocks[Math.min(activeBlockIndex, blocks.length - 1)];
 
   return (
-    <div className="editor-card" data-color={note.color || 'lavender'}>
+    <div ref={editorCardRef} className="editor-card" data-color={note.color || 'lavender'}>
       <div className="editor-topbar">
         <div className="editor-topbar-left">
           <button

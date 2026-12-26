@@ -1,0 +1,3 @@
+What's new in 1.1.6:
+• Fixed remaining Web editor focus loss during continuous typing across auto-save and server sync
+• Bumped Web PWA Service Worker cache for seamless client updates

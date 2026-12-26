@@ -109,6 +109,8 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const syncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const notesRef = useRef<Note[]>(notes);
+  notesRef.current = notes;
 
   const showToast = useCallback((message: string, actionLabel?: string, onAction?: () => void) => {
     if (toastTimerRef.current !== null) {
@@ -270,7 +272,7 @@ export function App() {
   // Note creation helper with smart auto-color avoiding neighboring cards & similar hue families
   const handleCreateNote = useCallback(() => {
     const now = Date.now();
-    const active = notes
+    const active = notesRef.current
       .filter((n) => !n.trashed_at && !n.purged_at)
       .sort((a, b) => b.updated_at - a.updated_at);
     const unpinned = active.filter((n) => !n.is_pinned);
@@ -299,7 +301,7 @@ export function App() {
     setSelectedNoteId(draft.id);
     setTab('notes');
     void putNotes([draft]);
-  }, [notes]);
+  }, []);
 
   // Desktop keyboard shortcuts (Ctrl+N, Ctrl+K)
   useEffect(() => {
@@ -349,7 +351,7 @@ export function App() {
   // ============================================================================
   const handleSaveNoteContent = useCallback(
     async (noteId: string, title: string, body: string) => {
-      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notesRef.current.find((n) => n.id === noteId);
       if (!current || current.is_read_only) return;
       if (current.title === title && current.body === body) return;
       const now = Date.now();
@@ -380,12 +382,12 @@ export function App() {
       setPendingCount(outbox.length);
       scheduleSync(1000);
     },
-    [notes, scheduleSync]
+    [scheduleSync]
   );
 
   const handleChangeNoteColor = useCallback(
     async (noteId: string, color: NoteColorKey) => {
-      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notesRef.current.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
       const updated: Note = { ...current, color };
@@ -407,12 +409,12 @@ export function App() {
       setPendingCount(outbox.length);
       scheduleSync(300);
     },
-    [notes, scheduleSync]
+    [scheduleSync]
   );
 
   const handleToggleNotePin = useCallback(
     async (noteId: string, nextPinned: boolean) => {
-      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notesRef.current.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
       const updated: Note = { ...current, is_pinned: nextPinned };
@@ -434,12 +436,12 @@ export function App() {
       setPendingCount(outbox.length);
       scheduleSync(300);
     },
-    [notes, scheduleSync]
+    [scheduleSync]
   );
 
   const handleToggleNoteLock = useCallback(
     async (noteId: string, nextLocked: boolean) => {
-      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notesRef.current.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
       const updated: Note = { ...current, is_read_only: nextLocked };
@@ -461,12 +463,12 @@ export function App() {
       setPendingCount(outbox.length);
       scheduleSync(300);
     },
-    [notes, scheduleSync]
+    [scheduleSync]
   );
 
   const handleTrashNote = useCallback(
     async (noteId: string) => {
-      const current = (await getNoteById(noteId)) ?? notes.find((n) => n.id === noteId);
+      const current = (await getNoteById(noteId)) ?? notesRef.current.find((n) => n.id === noteId);
       if (!current) return;
       const now = Date.now();
 
@@ -496,7 +498,7 @@ export function App() {
       setPendingCount(outbox.length);
       scheduleSync(300);
     },
-    [notes, selectedNoteId, scheduleSync]
+    [selectedNoteId, scheduleSync]
   );
 
   const handleRestoreNote = useCallback(

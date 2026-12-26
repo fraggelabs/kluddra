@@ -3,6 +3,16 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.6] — 2026-12-26
+
+### Web App
+- **Eliminated remaining editor focus loss during continuous typing and server sync:**
+  - `NoteEditor` now never resets `title`/`blocks` while the user's cursor is actively focused inside the editor (`editorCardRef.current.contains(document.activeElement)`), and reuses existing block `uid`s when applying external sync updates so React never unmounts `<input>` elements.
+  - Stabilized `App.tsx` note mutation callbacks (`notesRef` instead of `[notes]` dependency) and isolated `NoteEditor`'s unmount flush (`[]` with `onSaveContentRef`) so background `setNotes()` updates never trigger the unmount cleanup mid-typing.
+  - Bumped PWA Service Worker cache (`kluddra-shell-v2`) to ensure clean automatic cache refresh on update.
+
+---
+
 ## [1.1.5] — 2026-12-26
 
 ### Shopping List (Android & Web)
