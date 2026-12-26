@@ -38,7 +38,9 @@ export function ShoppingView({
     () =>
       activeItems
         .filter((i) => !i.is_checked)
-        .sort((a, b) => a.sort_order.localeCompare(b.sort_order) || a.id.localeCompare(b.id)),
+        .sort((a, b) =>
+          a.sort_order < b.sort_order ? -1 : a.sort_order > b.sort_order ? 1 : a.id.localeCompare(b.id)
+        ),
     [activeItems]
   );
 
@@ -54,8 +56,8 @@ export function ShoppingView({
     e.preventDefault();
     const cleaned = newText.trim();
     if (!cleaned) return;
-    const lastOrder = unchecked.length > 0 ? unchecked[unchecked.length - 1].sort_order : null;
-    const nextOrder = sortOrderBetween(lastOrder, null);
+    const firstOrder = unchecked.length > 0 ? unchecked[0].sort_order : null;
+    const nextOrder = sortOrderBetween(null, firstOrder);
     onAddItem(cleaned, nextOrder);
     setNewText('');
   };
@@ -113,6 +115,20 @@ export function ShoppingView({
         </div>
 
         <div className="shopping-list-stack">
+          {/* Elevated Inline Add Shopping Pill pinned at top (matches Kluddra Android!) */}
+          <form className="inline-add-pill" onSubmit={handleSubmit}>
+            <button type="submit" className="inline-add-badge" aria-label={t.addItemPlaceholder}>
+              <Plus size={18} />
+            </button>
+            <input
+              className="inline-add-input"
+              type="text"
+              placeholder={t.addItemPlaceholder}
+              value={newText}
+              onChange={(e) => setNewText(e.target.value)}
+            />
+          </form>
+
           {unchecked.map((item) => (
             <div
               key={item.id}
@@ -158,20 +174,6 @@ export function ShoppingView({
               </button>
             </div>
           ))}
-
-          {/* Elevated Inline Add Shopping Pill (matches Kluddra Android v1.0.1+) */}
-          <form className="inline-add-pill" onSubmit={handleSubmit}>
-            <button type="submit" className="inline-add-badge" aria-label={t.addItemPlaceholder}>
-              <Plus size={18} />
-            </button>
-            <input
-              className="inline-add-input"
-              type="text"
-              placeholder={t.addItemPlaceholder}
-              value={newText}
-              onChange={(e) => setNewText(e.target.value)}
-            />
-          </form>
         </div>
 
         {checked.length > 0 && (

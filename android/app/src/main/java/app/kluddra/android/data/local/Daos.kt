@@ -121,6 +121,16 @@ interface ShoppingDao {
         """
         SELECT sort_order FROM shopping_items
         WHERE deleted_at IS NULL AND is_checked = 0
+        ORDER BY sort_order ASC
+        LIMIT 1
+        """
+    )
+    suspend fun getFirstActiveSortOrder(): String?
+
+    @Query(
+        """
+        SELECT sort_order FROM shopping_items
+        WHERE deleted_at IS NULL AND is_checked = 0
         ORDER BY sort_order DESC
         LIMIT 1
         """

@@ -13,7 +13,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +41,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -88,7 +86,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -394,6 +391,29 @@ fun ShoppingListScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Fixed top inline "+ Add item..." input bar directly under the header:
+            // - Always 1 tap away (even with 30+ items)
+            // - Never shifts or jumps when opening/closing the keyboard (0 px movement!)
+            // - New items prepend directly underneath so you immediately see what you added!
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
+            ) {
+                InlineAddShoppingItemRow(
+                    holder = inputHolder,
+                    darkTheme = darkTheme,
+                    onAddItem = { text ->
+                        onAddItem(text)
+                        if (lazyListState.firstVisibleItemIndex > 0 || lazyListState.firstVisibleItemScrollOffset > 0) {
+                            scope.launch { lazyListState.animateScrollToItem(0) }
+                        }
+                    }
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -451,7 +471,7 @@ fun ShoppingListScreen(
                                 state = reorderableState,
                                 key = item.id,
                                 animateItemModifier = Modifier.animateItem(
-                                    fadeInSpec = null,
+                                    fadeInSpec = tween(160),
                                     placementSpec = if (inputHolder.isImeTransitioning) {
                                         null
                                     } else {
@@ -491,18 +511,6 @@ fun ShoppingListScreen(
                                     )
                                 )
                             }
-                        }
-
-                        // Inline "+ Add item..." row positioned directly after the last active item
-                        // (above the Checked section, Google Keep style) — zero floating button, zero bounce!
-                        // Self-contained input state + IME dismissal so typing causes ZERO recompositions
-                        // of ShoppingListScreen or any ShoppingItemRow!
-                        item(key = "inline_add_item", contentType = "inline_add") {
-                            InlineAddShoppingItemRow(
-                                holder = inputHolder,
-                                darkTheme = darkTheme,
-                                onAddItem = onAddItem
-                            )
                         }
 
                         if (isListCompletelyEmpty) {
@@ -601,10 +609,9 @@ fun ShoppingListScreen(
                             }
                         }
 
-                        // Keep IME clearance INSIDE LazyColumn rather than shrinking LazyColumn's viewport
-                        // with an external bottom Spacer: shopping cards render continuously behind the
-                        // rising keyboard (eliminating any dark/black clipping band above the keyboard on
-                        // Samsung One UI / Android) while still providing full scroll room above the IME!
+                        // Keep bottom scroll clearance inside LazyColumn so the user can still
+                        // scroll down to the bottom while the keyboard is open, while leaving the
+                        // top of the list completely stationary (0 px shift) on keyboard open/close!
                         item(key = "ime_bottom_spacer", contentType = "ime_spacer") {
                             ImeInlineBottomSpacer(
                                 hasMeasuredBounds = hasMeasuredBounds,
@@ -615,16 +622,6 @@ fun ShoppingListScreen(
                     }
                 }
             }
-
-            // Lightweight IME scroll controller: glides "+ Add item..." smoothly above the keyboard
-            // as it opens (without ever shrinking LazyColumn or clipping rows above the IME).
-            ShoppingImeAutoScrollEffect(
-                lazyListState = lazyListState,
-                inputHolder = inputHolder,
-                activeCount = activeItems.size,
-                hasMeasuredBounds = hasMeasuredBounds,
-                bottomOccupiedBelowPx = bottomOccupiedBelowPx
-            )
         }
     }
 
@@ -670,69 +667,24 @@ private fun ImeInlineBottomSpacer(
     val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
 
-    // Keep LazyColumn placementSpec springs suppressed for the entire IME lifecycle
-    // (focused, opening, open, and closing) so no matter how the keyboard is dismissed
-    // (Back button, swipe-back gesture, keyboard hide key), rows stay rigidly aligned
-    // with "+ Add item..." without ever jumping or overlapping.
-    val imeOrFocusActive = imeBottomPx > 0 || imeTargetBottomPx > 0 || inputHolder.isFocused
-    LaunchedEffect(imeOrFocusActive) {
-        if (imeOrFocusActive) {
+    // Only suppress placementSpec while the IME is actively animating open/closed so newly added
+    // items at the top of the list still smoothly glide existing rows down while typing!
+    val imeAnimating = imeBottomPx != imeTargetBottomPx
+    LaunchedEffect(imeAnimating) {
+        if (imeAnimating) {
             inputHolder.isImeTransitioning = true
         } else {
-            delay(120L)
+            delay(80L)
             inputHolder.isImeTransitioning = false
         }
     }
 
-    // Reserve target IME room immediately while opening (so animateScrollBy can glide "+ Add item..."
-    // up together with the rising keyboard), and follow live imeBottomPx 1-to-1 while closing.
-    val effectiveBottomPx = maxOf(imeBottomPx, imeTargetBottomPx, navBarBottomPx)
+    val effectiveBottomPx = maxOf(imeBottomPx, navBarBottomPx)
     val rawHeightDp = with(density) {
         (effectiveBottomPx - bottomOccupiedBelowPx).coerceAtLeast(0).toDp()
     }
     val heightDp = (rawHeightDp - 10.dp).coerceAtLeast(0.dp)
     Spacer(modifier = Modifier.height(heightDp))
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ShoppingImeAutoScrollEffect(
-    lazyListState: LazyListState,
-    inputHolder: ShoppingInputStateHolder,
-    activeCount: Int,
-    hasMeasuredBounds: Boolean,
-    bottomOccupiedBelowPx: Int
-) {
-    if (!hasMeasuredBounds) return
-    val density = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
-    val targetClearancePx = (maxOf(imeTargetBottomPx, imeBottomPx) - bottomOccupiedBelowPx).coerceAtLeast(0)
-    val isFocused = inputHolder.isFocused
-    val hasText = inputHolder.text.isNotEmpty()
-    val imeSettledOpen = imeBottomPx > 0 && imeBottomPx == imeTargetBottomPx
-
-    LaunchedEffect(isFocused, activeCount, imeTargetBottomPx, imeSettledOpen, hasText) {
-        if (!isFocused || targetClearancePx <= 0) return@LaunchedEffect
-        // Wait one frame so ImeInlineBottomSpacer inside LazyColumn has measured the scroll room.
-        withFrameNanos { }
-        val layoutInfo = lazyListState.layoutInfo
-        val addItemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == "inline_add_item" }
-        if (addItemInfo != null) {
-            val desiredBottom = layoutInfo.viewportEndOffset - targetClearancePx
-            val itemBottom = addItemInfo.offset + addItemInfo.size
-            val delta = itemBottom - desiredBottom
-            if (delta > 2) {
-                lazyListState.animateScrollBy(
-                    value = delta.toFloat(),
-                    animationSpec = tween(durationMillis = 220)
-                )
-            }
-        } else {
-            val addIdx = (if (activeCount > 0) 1 else 0) + activeCount
-            lazyListState.animateScrollToItem(addIdx)
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
@@ -801,9 +753,7 @@ private fun InlineAddShoppingItemRow(
         )
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
+        modifier = modifier.fillMaxWidth()
     ) {
         Surface(
             color = containerColor,
@@ -827,7 +777,6 @@ private fun InlineAddShoppingItemRow(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = ripple(),
                         onClick = {
-                            holder.isImeTransitioning = true
                             runCatching { focusRequester.requestFocus() }
                             keyboardController?.show()
                         }
@@ -900,9 +849,6 @@ private fun InlineAddShoppingItemRow(
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
                             .onFocusChanged {
-                                if (it.isFocused) {
-                                    holder.isImeTransitioning = true
-                                }
                                 holder.isFocused = it.isFocused
                             }
                             .onPreInterceptKeyBeforeSoftKeyboard { event ->

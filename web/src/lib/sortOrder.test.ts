@@ -28,5 +28,20 @@ describe('sortOrderBetween', () => {
       expect(next > left && next < right).toBe(true);
       left = next;
     }
+
+    // Repeated prepends at the top stay strictly ordered in ASCII and compact
+    let head = 'm000010';
+    for (let i = 0; i < 40; i++) {
+      const prev = sortOrderBetween(null, head);
+      expect(prev).toMatch(validRe);
+      expect(prev < head).toBe(true);
+      expect(prev.length).toBeLessThanOrEqual(4);
+      head = prev;
+    }
+
+    // Uppercase ASCII keys from older devices still sort cleanly before them
+    const beforeUpper = sortOrderBetween(null, 'O');
+    expect(beforeUpper).toMatch(validRe);
+    expect(beforeUpper < 'O').toBe(true);
   });
 });

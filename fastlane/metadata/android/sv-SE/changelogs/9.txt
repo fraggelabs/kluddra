@@ -1,0 +1,4 @@
+Nyheter i 1.1.5:
+• Fast skrivruta "+ Lägg till vara..." högst upp i inköpslistan där nya varor läggs överst (0 px skärmhopp när tangentbordet öppnas/stängs, på både Android & Webb)
+• Fixade vit-på-vit kontrast för Neutral-anteckningar i ljust tema (särskilt i Fästa-ramen) och fördjupade ljus Lavendel
+• Fixade att textrutan i webbeditorn tappade fokus vid autospar och server-synk

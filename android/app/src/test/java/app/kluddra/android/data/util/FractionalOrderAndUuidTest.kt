@@ -29,4 +29,20 @@ class FractionalOrderAndUuidTest {
             left = mid
         }
     }
+
+    @Test
+    fun `fractional order before maintains strict ASCII order and compact keys on repeated prepends`() {
+        var head = "m000010"
+        repeat(45) {
+            val prev = FractionalOrder.before(head)
+            assertTrue("Expected $prev < $head", prev < head)
+            assertTrue("Expected valid key: $prev", FractionalOrder.validKey(prev))
+            assertTrue("Expected compact key <= 4 chars: $prev", prev.length <= 4)
+            head = prev
+        }
+
+        val beforeUpper = FractionalOrder.before("O")
+        assertTrue("Expected $beforeUpper < O", beforeUpper < "O")
+        assertTrue(FractionalOrder.validKey(beforeUpper))
+    }
 }

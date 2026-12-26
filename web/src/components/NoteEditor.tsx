@@ -67,36 +67,65 @@ export function NoteEditor({
 
   const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ noteId: string; title: string; body: string } | null>(null);
+  const latestLocalRef = useRef({ title, blocks });
+  latestLocalRef.current = { title, blocks };
   const lastNoteIdRef = useRef(note.id);
   const lastSyncedVersionRef = useRef(`${note.id}:${note.version}:${note.updated_at}`);
 
-  // Reset editor state when switching notes OR when an external sync updates this note while not dirty
+  // Reset editor state when switching notes OR when an external sync changes actual content while not dirty.
+  // Never remount/re-parse blocks when our own auto-save or server ack bumps updated_at/version with identical text,
+  // otherwise generating new block UIDs would unmount the focused <input> and drop the user's cursor!
   useEffect(() => {
     const versionKey = `${note.id}:${note.version}:${note.updated_at}`;
     const switched = lastNoteIdRef.current !== note.id;
-    if (switched || (!dirty && versionKey !== lastSyncedVersionRef.current)) {
+
+    if (switched) {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        const p = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        onSaveContent(p.noteId, p.title, p.body);
       }
       setTitle(note.title);
       setBlocks(parseBlocks(note.body));
       setActiveBlockIndex(0);
       setDirty(false);
-      if (switched) setShowColors(false);
+      setShowColors(false);
       lastNoteIdRef.current = note.id;
       lastSyncedVersionRef.current = versionKey;
+      return;
     }
-  }, [note.id, note.title, note.body, note.version, note.updated_at, dirty]);
 
-  // Flush pending save on unmount
+    if (!dirty && versionKey !== lastSyncedVersionRef.current) {
+      lastSyncedVersionRef.current = versionKey;
+      const curTitle = latestLocalRef.current.title;
+      const curBody = serializeBlocks(latestLocalRef.current.blocks);
+      if (note.title !== curTitle || note.body !== curBody) {
+        setTitle(note.title);
+        setBlocks(parseBlocks(note.body));
+        setActiveBlockIndex(0);
+      }
+    }
+  }, [note.id, note.title, note.body, note.version, note.updated_at, dirty, onSaveContent]);
+
+  // Flush any pending save on unmount so the last 350ms of typing is never lost
   useEffect(() => {
     return () => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        const p = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        onSaveContent(p.noteId, p.title, p.body);
       }
     };
-  }, []);
+  }, [onSaveContent]);
 
   const scheduleSave = (nextTitle: string, nextBlocks: NoteBlock[]) => {
     if (note.is_read_only) return;
@@ -106,8 +135,10 @@ export function NoteEditor({
     }
     const targetId = note.id;
     const serialized = serializeBlocks(nextBlocks);
+    pendingSaveRef.current = { noteId: targetId, title: nextTitle, body: serialized };
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
+      pendingSaveRef.current = null;
       onSaveContent(targetId, nextTitle, serialized);
       setDirty(false);
     }, 350);

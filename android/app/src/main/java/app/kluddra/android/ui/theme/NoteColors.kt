@@ -37,13 +37,13 @@ enum class NoteColor(
     LAVENDER(
         key = "lavender",
         family = NoteColorFamily.PURPLE,
-        lightContainer = Color(0xFFDDD0FA),
+        lightContainer = Color(0xFFD5C5FA),
         lightOnContainer = Color(0xFF1E1533),
         lightSecondaryText = Color(0xFF423561),
         darkContainer = Color(0xFFC7B4F7),
         darkOnContainer = Color(0xFF171126),
         darkSecondaryText = Color(0xFF33274D),
-        swatchLight = Color(0xFFC5B0F5),
+        swatchLight = Color(0xFFBFA6F7),
         swatchDark = Color(0xFFC7B4F7)
     ),
     LILAC(
@@ -209,14 +209,15 @@ enum class NoteColor(
     NEUTRAL(
         key = "neutral",
         family = NoteColorFamily.NEUTRAL,
-        lightContainer = Color(0xFFFFFFFF),
-        lightOnContainer = Color(0xFF19171E),
-        lightSecondaryText = Color(0xFF4A4458),
+        // Crisp cool Nordic slate-mist gray in Light Mode (distinct from both #ECE8F3 canvas and #F7F5FC pinned tray!)
+        lightContainer = Color(0xFFCFD5E4),
+        lightOnContainer = Color(0xFF181A22),
+        lightSecondaryText = Color(0xFF3A3F52),
         // Luminous cool mist-stone in Dark Mode (11.1:1 vs #23242B canvas, 12.5:1 text contrast!)
         darkContainer = Color(0xFFD6DBE6),
         darkOnContainer = Color(0xFF181A22),
         darkSecondaryText = Color(0xFF3A3F52),
-        swatchLight = Color(0xFFE6E3ED),
+        swatchLight = Color(0xFFB8C0D4),
         swatchDark = Color(0xFFD6DBE6)
     );
 
@@ -244,7 +245,7 @@ enum class NoteColor(
         SKY -> if (darkTheme) Color(0xFF1F2730) else Color(0xFFEAF5FF)
         PERIWINKLE -> if (darkTheme) Color(0xFF212432) else Color(0xFFEEF2FF)
         SAND -> if (darkTheme) Color(0xFF28251F) else Color(0xFFF8F3EA)
-        NEUTRAL -> neutralBackground
+        NEUTRAL -> if (darkTheme) neutralBackground else Color(0xFFEAEDF5)
     }
 
     companion object {

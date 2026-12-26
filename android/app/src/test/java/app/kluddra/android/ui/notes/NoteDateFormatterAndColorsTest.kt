@@ -23,6 +23,13 @@ class NoteDateFormatterAndColorsTest {
         return (l1 + 0.05f) / (l2 + 0.05f)
     }
 
+    private fun perceptualDistance(a: Color, b: Color): Float {
+        val dr = (a.red - b.red) * 255f
+        val dg = (a.green - b.green) * 255f
+        val db = (a.blue - b.blue) * 255f
+        return kotlin.math.sqrt(2f * dr * dr + 4f * dg * dg + 3f * db * db) / 3f
+    }
+
     @Test
     fun noteColorPalette_hasFifteenDistinctEntriesIncludingNewPastels() {
         assertEquals(15, NoteColor.entries.size)
@@ -42,11 +49,15 @@ class NoteDateFormatterAndColorsTest {
 
     @Test
     fun noteColorPalette_meetsStrictContrastInBothLightAndDarkThemes() {
+        val lightCanvas = Color(0xFFECE8F3)
+        val lightPinned = Color(0xFFF7F5FC)
         val darkCanvas = Color(0xFF23242B)
         val darkPinned = Color(0xFF2B2D36)
         for (color in NoteColor.entries) {
             val lightFg = contrastRatio(color.lightContainer, color.lightOnContainer)
             val lightSub = contrastRatio(color.lightContainer, color.lightSecondaryText)
+            val lightDistCanvas = perceptualDistance(color.lightContainer, lightCanvas)
+            val lightDistPinned = perceptualDistance(color.lightContainer, lightPinned)
             val darkFg = contrastRatio(color.darkContainer, color.darkOnContainer)
             val darkSub = contrastRatio(color.darkContainer, color.darkSecondaryText)
             val darkVsCanvas = contrastRatio(color.darkContainer, darkCanvas)
@@ -54,6 +65,8 @@ class NoteDateFormatterAndColorsTest {
 
             assertTrue("${color.key} light primary contrast too low: $lightFg", lightFg >= 7.0f)
             assertTrue("${color.key} light secondary contrast too low: $lightSub", lightSub >= 5.5f)
+            assertTrue("${color.key} light card too close to canvas: dE=$lightDistCanvas", lightDistCanvas >= 17.5f)
+            assertTrue("${color.key} light card too close to pinned tray: dE=$lightDistPinned", lightDistPinned >= 25.0f)
             assertTrue("${color.key} dark primary contrast too low: $darkFg", darkFg >= 7.0f)
             assertTrue("${color.key} dark secondary contrast too low: $darkSub", darkSub >= 5.0f)
             assertTrue("${color.key} dark card vs canvas contrast too low: $darkVsCanvas", darkVsCanvas >= 6.0f)

@@ -55,22 +55,31 @@ class ShoppingRepository(
         if (text.isEmpty()) return null
 
         val now = System.currentTimeMillis()
-        val sortOrder = FractionalOrder.after(shoppingDao.getLastActiveSortOrder())
-
-        val entity = ShoppingItemEntity(
-            id = UuidV7.generate(),
-            text = text,
-            isChecked = false,
-            sortOrder = sortOrder,
-            version = 0L,
-            serverSeq = 0L,
-            createdAt = now,
-            updatedAt = now,
-            deletedAt = null,
-            isDirty = true
-        )
-
-        persistUpsert(entity)
+        val signedIn = preferences.isSignedInOnce()
+        val entity = db.withTransaction {
+            val firstSortOrder = shoppingDao.getFirstActiveSortOrder()
+            val sortOrder = FractionalOrder.before(firstSortOrder)
+            val created = ShoppingItemEntity(
+                id = UuidV7.generate(),
+                text = text,
+                isChecked = false,
+                sortOrder = sortOrder,
+                version = 0L,
+                serverSeq = 0L,
+                createdAt = now,
+                updatedAt = now,
+                deletedAt = null,
+                isDirty = true
+            )
+            shoppingDao.upsert(created)
+            if (signedIn) {
+                enqueueUpsertTx(created, now)
+            }
+            created
+        }
+        if (signedIn) {
+            syncScheduler.enqueueImmediateSync(delayMs = 400L)
+        }
         return entity
     }
 
@@ -194,20 +203,6 @@ class ShoppingRepository(
                         )
                     )
                 }
-            }
-        }
-        if (signedIn) {
-            syncScheduler.enqueueImmediateSync(delayMs = 400L)
-        }
-    }
-
-    private suspend fun persistUpsert(entity: ShoppingItemEntity) {
-        val now = System.currentTimeMillis()
-        val signedIn = preferences.isSignedInOnce()
-        db.withTransaction {
-            shoppingDao.upsert(entity)
-            if (signedIn) {
-                enqueueUpsertTx(entity, now)
             }
         }
         if (signedIn) {

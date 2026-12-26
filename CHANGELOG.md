@@ -3,6 +3,19 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.5] — 2026-12-26
+
+### Shopping List (Android & Web)
+- **Fixed top-pinned `+ Add item...` bar & prepend new items at top:** Moved the shopping input pill to a permanent top slot directly beneath the header so opening and closing the keyboard produces **0 px screen shift/jump** and new items appear immediately underneath in full view above the keyboard. Unified compact lowercase ASCII `sort_order` prepending across Android (`FractionalOrder.before`) and Web (`sortOrderBetween`).
+
+### Colors & Contrast (Android & Web)
+- **Fixed white-on-white `Neutral` note card in Light Mode (especially inside the Pinned tray):** Replaced pure white `#FFFFFF` Neutral cards in Light Mode with cool Nordic slate-mist gray (`#CFD5E4` with `#181A22` ink, 11.8:1 text contrast) and slightly deepened Light `Lavender` (`#D5C5FA`), backed by automated perceptual-distance tests guaranteeing every color stands out clearly against both the Light/Dark canvas and Pinned tray.
+
+### Web App
+- **Fixed editor input losing focus on auto-save / server sync:** `NoteEditor` no longer re-parses blocks with fresh React `uid` keys when `updated_at` or `version` changes with identical local content, preserving uninterrupted typing focus and cursor position across every auto-save and sync round-trip (plus flushes pending edits on note switch/unmount).
+
+---
+
 ## [1.1.4] — 2026-12-25
 
 ### Android

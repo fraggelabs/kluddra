@@ -1,0 +1,4 @@
+What's new in 1.1.5:
+• Pinned "+ Add item..." at the top of the Shopping List and prepend new items directly underneath (0 px screen jump on keyboard open/close, on both Android & Web)
+• Fixed low-contrast white-on-white Neutral note cards in Light Mode (especially inside the Pinned tray) and deepened Light Lavender
+• Fixed Web editor losing input focus during auto-save and server sync

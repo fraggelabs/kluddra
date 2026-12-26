@@ -11,24 +11,31 @@ function charToDigit(ch: string | undefined): number {
 }
 
 export function sortOrderBetween(before: string | null | undefined, after: string | null | undefined): string {
-  const a = (before ?? '').trim().toLowerCase();
-  const b = (after ?? '').trim().toLowerCase();
+  const rawA = (before ?? '').trim();
+  const rawB = (after ?? '').trim();
+  const a = rawA.toLowerCase();
+  const b = rawB.toLowerCase();
 
-  if (!a && !b) {
+  if (!rawA && !rawB) {
     return `m${String(Date.now()).padStart(13, '0')}`;
   }
-  if (!a && b) {
-    // Generate a key strictly smaller than b
-    for (let i = 0; i < b.length; i++) {
-      const d = charToDigit(b[i]);
-      if (d > 1) {
-        return b.slice(0, i) + ALPHABET[Math.floor(d / 2)];
+  if (!rawA && rawB) {
+    // Generate a compact lowercase key strictly smaller than rawB in ASCII order
+    for (let i = 0; i < rawB.length; i++) {
+      const ch = rawB[i];
+      const idx = ALPHABET.indexOf(ch);
+      if (idx > 1) {
+        return rawB.slice(0, i).toLowerCase() + ALPHABET[idx - 1];
       }
-      if (d === 1) {
-        return b.slice(0, i) + '0' + 'i';
+      if (idx === 1) {
+        return rawB.slice(0, i).toLowerCase() + '0y';
+      }
+      if (ch >= 'A' && ch <= 'Z') {
+        // In ASCII '9' (57) < 'A' (65) <= ch, preserving strict ASCII order and lowercase alphabet
+        return rawB.slice(0, i).toLowerCase() + '9';
       }
     }
-    return '00i';
+    return '0'.repeat(rawB.length) + 'y';
   }
   if (a && !b) {
     // Generate a key strictly greater than a

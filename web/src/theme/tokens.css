@@ -42,10 +42,10 @@
   --shadow-fab: 0 8px 20px rgba(90, 61, 176, 0.32), 0 2px 6px rgba(31, 18, 61, 0.2);
 
   /* 15 Calibrated Pastel Note Colors (Light Theme — exact match to NoteColors.kt) */
-  --note-lavender-bg: #ddd0fa;
+  --note-lavender-bg: #d5c5fa;
   --note-lavender-fg: #1e1533;
   --note-lavender-sub: #423561;
-  --note-lavender-swatch: #c5b0f5;
+  --note-lavender-swatch: #bfa6f7;
 
   --note-lilac-bg: #f2cef7;
   --note-lilac-fg: #2f1135;
@@ -112,10 +112,10 @@
   --note-sand-sub: #544838;
   --note-sand-swatch: #dacaa9;
 
-  --note-neutral-bg: #ffffff;
-  --note-neutral-fg: #19171e;
-  --note-neutral-sub: #4a4458;
-  --note-neutral-swatch: #e6e3ed;
+  --note-neutral-bg: #cfd5e4;
+  --note-neutral-fg: #181a22;
+  --note-neutral-sub: #3a3f52;
+  --note-neutral-swatch: #b8c0d4;
 }
 
 :root[data-theme='dark'] {

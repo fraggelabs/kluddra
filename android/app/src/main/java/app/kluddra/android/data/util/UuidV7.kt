@@ -37,6 +37,7 @@ object UuidV7 {
  */
 object FractionalOrder {
     private const val ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    private const val LOWER_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
     private const val MIN_CHAR = '0'
     private const val MAX_CHAR = 'z'
     private const val MID_CHAR = 'V'
@@ -51,9 +52,30 @@ object FractionalOrder {
         return between(prev, null)
     }
 
+    /**
+     * Generates a compact lowercase alphanumeric key strictly smaller than [next] in ASCII order,
+     * stepping gently downward so prepending dozens of shopping items keeps sort keys 1-3 chars short.
+     */
     fun before(next: String?): String {
-        if (next.isNullOrBlank()) return "m000010"
-        return between(null, next)
+        val b = next?.trim().orEmpty()
+        if (b.isEmpty()) return "m000010"
+
+        for (i in b.indices) {
+            val ch = b[i]
+            val lowerIdx = LOWER_ALPHABET.indexOf(ch)
+            if (lowerIdx > 1) {
+                return b.substring(0, i) + LOWER_ALPHABET[lowerIdx - 1]
+            }
+            if (lowerIdx == 1) {
+                return b.substring(0, i) + "0y"
+            }
+            if (ch in 'A'..'Z') {
+                // In ASCII, '9' (57) < 'A' (65) <= ch, so stepping to '9' stays lowercase & strictly smaller.
+                return b.substring(0, i) + '9'
+            }
+            // ch == '0' (or below): keep leading '0' and continue to next character
+        }
+        return "0".repeat(b.length) + "y"
     }
 
     fun between(before: String?, after: String?): String {
