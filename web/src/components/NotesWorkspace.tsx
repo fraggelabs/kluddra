@@ -1,4 +1,4 @@
-import { useMemo, type RefObject } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 import {
   FileText,
   LayoutGrid,
@@ -61,6 +61,23 @@ export function NotesWorkspace({
   onToggleLock,
   onTrashNote,
 }: NotesWorkspaceProps) {
+  // Keep the currently open note anchored in its original list position while editing in dual-pane
+  // view so auto-saves never jump the card to #1 mid-typing; it moves to #1 as soon as you leave it.
+  const sortAnchorRef = useRef<{ id: string; updatedAt: number; sortTitle: string } | null>(null);
+  if (selectedNoteId === null) {
+    sortAnchorRef.current = null;
+  } else if (sortAnchorRef.current?.id !== selectedNoteId) {
+    const opening = notes.find((n) => n.id === selectedNoteId);
+    sortAnchorRef.current = opening
+      ? {
+          id: opening.id,
+          updatedAt: opening.updated_at,
+          sortTitle: deriveDisplayTitle(opening.title, opening.body, t.untitled),
+        }
+      : null;
+  }
+  const sortAnchor = sortAnchorRef.current;
+
   const activeNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = notes
@@ -74,26 +91,32 @@ export function NotesWorkspace({
       const idx = NOTE_COLOR_KEYS.indexOf(c as NoteColorKey);
       return idx === -1 ? 99 : idx;
     };
+    const effectiveUpdatedAt = (n: Note) =>
+      sortAnchor && n.id === sortAnchor.id ? sortAnchor.updatedAt : n.updated_at;
+    const effectiveSortTitle = (n: Note) =>
+      sortAnchor && n.id === sortAnchor.id
+        ? sortAnchor.sortTitle
+        : deriveDisplayTitle(n.title, n.body, t.untitled);
 
     return filtered.sort((a, b) => {
       switch (sortMode) {
         case 'created_desc':
           return b.created_at - a.created_at;
         case 'title_asc':
-          return deriveDisplayTitle(a.title, a.body, t.untitled).localeCompare(
-            deriveDisplayTitle(b.title, b.body, t.untitled),
+          return effectiveSortTitle(a).localeCompare(
+            effectiveSortTitle(b),
             locale === 'sv' ? 'sv' : 'en'
           );
         case 'color': {
           const diff = colorRank(a.color) - colorRank(b.color);
-          return diff !== 0 ? diff : b.updated_at - a.updated_at;
+          return diff !== 0 ? diff : effectiveUpdatedAt(b) - effectiveUpdatedAt(a);
         }
         case 'updated_desc':
         default:
-          return b.updated_at - a.updated_at;
+          return effectiveUpdatedAt(b) - effectiveUpdatedAt(a);
       }
     });
-  }, [notes, searchQuery, sortMode, locale, t.untitled]);
+  }, [notes, searchQuery, sortMode, locale, t.untitled, sortAnchor]);
 
   const pinnedNotes = useMemo(() => activeNotes.filter((n) => n.is_pinned), [activeNotes]);
   const unpinnedNotes = useMemo(() => activeNotes.filter((n) => !n.is_pinned), [activeNotes]);

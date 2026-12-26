@@ -1,0 +1,3 @@
+What's new in 1.1.7:
+• Fixed Proton Pass / password manager autofill on both Web and Android login screens (explicit username/password autofill metadata & ignore hints on Setup Code / Device Name)
+• Dual-pane views (Web & Android Tablet) now keep the open note anchored in place while editing and only move it to #1 once you leave or switch notes

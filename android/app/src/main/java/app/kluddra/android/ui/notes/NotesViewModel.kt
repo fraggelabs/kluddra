@@ -46,8 +46,31 @@ class NotesViewModel(
     pendingCountFlow: kotlinx.coroutines.flow.Flow<Int>
 ) : ViewModel() {
 
+    private data class SortAnchor(
+        val noteId: String,
+        val updatedAt: Long,
+        val sortTitle: String
+    )
+
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
+    private val activeEditingNoteId = MutableStateFlow<String?>(null)
+    @Volatile
+    private var currentSortAnchor: SortAnchor? = null
+
+    /**
+     * Anchors the currently open note in its original list position while editing in dual-pane
+     * tablet mode so auto-saves don't jump the card to #1 mid-typing; clearing or switching notes
+     * immediately promotes the edited note to its new sorted position.
+     */
+    fun setActiveEditingNote(noteId: String?) {
+        if (activeEditingNoteId.value != noteId) {
+            if (noteId == null) {
+                currentSortAnchor = null
+            }
+            activeEditingNoteId.value = noteId
+        }
+    }
 
     private val sortOrderFlow = preferences.settingsFlow
         .map { it.notesSortOrder }
@@ -68,10 +91,30 @@ class NotesViewModel(
                 else noteRepository.searchActiveNotes(q)
             }
             .distinctUntilChanged(),
-        sortOrderFlow
-    ) { notes, sortOrder ->
+        sortOrderFlow,
+        activeEditingNoteId
+    ) { notes, sortOrder, editingId ->
+        val anchor = when {
+            editingId == null -> {
+                currentSortAnchor = null
+                null
+            }
+            currentSortAnchor?.noteId == editingId -> currentSortAnchor
+            else -> {
+                val target = notes.firstOrNull { it.id == editingId }
+                val fresh = target?.let { n ->
+                    SortAnchor(
+                        noteId = n.id,
+                        updatedAt = n.updatedAt,
+                        sortTitle = n.title.ifBlank { NoteFormatting.autoGenerateTitle(n.body) }.lowercase()
+                    )
+                }
+                currentSortAnchor = fresh
+                fresh
+            }
+        }
         val (pinned, others) = notes.partition { it.isPinned }
-        sortNotes(pinned, sortOrder) to sortNotes(others, sortOrder)
+        sortNotes(pinned, sortOrder, anchor) to sortNotes(others, sortOrder, anchor)
     }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<NotesOverviewUiState> = combine(
@@ -110,14 +153,24 @@ class NotesViewModel(
         initialValue = NotesOverviewUiState()
     )
 
-    private fun sortNotes(notes: List<NoteEntity>, order: NotesSortOrder): List<NoteEntity> {
+    private fun sortNotes(
+        notes: List<NoteEntity>,
+        order: NotesSortOrder,
+        anchor: SortAnchor?
+    ): List<NoteEntity> {
         if (notes.size <= 1) return notes
         return when (order) {
-            NotesSortOrder.UPDATED_DESC -> notes.sortedByDescending { it.updatedAt }
+            NotesSortOrder.UPDATED_DESC -> notes.sortedByDescending { note ->
+                if (anchor != null && note.id == anchor.noteId) anchor.updatedAt else note.updatedAt
+            }
             NotesSortOrder.CREATED_DESC -> notes.sortedByDescending { it.createdAt }
             NotesSortOrder.CREATED_ASC -> notes.sortedBy { it.createdAt }
             NotesSortOrder.TITLE_ASC -> notes.sortedBy { note ->
-                note.title.ifBlank { NoteFormatting.autoGenerateTitle(note.body) }.lowercase()
+                if (anchor != null && note.id == anchor.noteId) {
+                    anchor.sortTitle
+                } else {
+                    note.title.ifBlank { NoteFormatting.autoGenerateTitle(note.body) }.lowercase()
+                }
             }
         }
     }

@@ -1,0 +1,3 @@
+Nyheter i 1.1.7:
+• Fixade autofyll för Proton Pass och andra lösenordshanterare på både Webb och Android (tydliga användarnamn/lösenord-fält samt undantag på Setup-kod & Enhetsnamn)
+• I tvåspaltsvy (Webb & Android Surfplatta) ligger anteckningen nu stilla på sin plats medan du skriver och flyttas upp till plats #1 först när du lämnar den

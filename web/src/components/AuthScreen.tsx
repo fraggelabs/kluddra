@@ -50,13 +50,19 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
 
         <form className="auth-form" onSubmit={handleSubmit}>
           {isSetup && (
-            <label className="field-group">
+            <label className="field-group" htmlFor="setup-code">
               <span className="field-label">{t.setupCodeLabel}</span>
               <input
+                id="setup-code"
+                name="setup_code"
                 className="text-input mono"
                 type="text"
                 placeholder="KLUD-XXXX-XXXX-XXXX"
                 autoComplete="off"
+                data-protonpass-ignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                data-lpignore="true"
                 spellCheck={false}
                 required
                 value={setupCode}
@@ -65,12 +71,17 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
             </label>
           )}
 
-          <label className="field-group">
+          <label className="field-group" htmlFor="username">
             <span className="field-label">{t.usernameLabel}</span>
             <input
+              id="username"
+              name="username"
               className="text-input"
               type="text"
               autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               required
               autoFocus={!isSetup}
               value={username}
@@ -78,9 +89,11 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
             />
           </label>
 
-          <label className="field-group">
+          <label className="field-group" htmlFor="password">
             <span className="field-label">{t.passwordLabel}</span>
             <input
+              id="password"
+              name="password"
               className="text-input"
               type="password"
               autoComplete={isSetup ? 'new-password' : 'current-password'}
@@ -90,11 +103,18 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
             />
           </label>
 
-          <label className="field-group">
+          <label className="field-group" htmlFor="device-name">
             <span className="field-label">{t.deviceNameLabel}</span>
             <input
+              id="device-name"
+              name="device_name"
               className="text-input"
               type="text"
+              autoComplete="off"
+              data-protonpass-ignore="true"
+              data-1p-ignore="true"
+              data-bwignore="true"
+              data-lpignore="true"
               value={deviceName}
               onChange={(e) => setDeviceName(e.target.value)}
             />

@@ -3,6 +3,18 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.7] — 2026-12-26
+
+### Autofill & Password Managers (Web & Android)
+- **Fixed Proton Pass / password manager autofill filling password into the username field:**
+  - **Web (`AuthScreen.tsx`):** Added explicit `id`/`name` (`username`, `password`) with matching `<label htmlFor>` associations, disabled autocapitalize/autocorrect on username, and marked Setup Code and Device Name fields with `autocomplete="off"` + `data-protonpass-ignore="true"` (`data-1p-ignore`, `data-bwignore`, `data-lpignore`) so password managers never misclassify fields.
+  - **Android (`OnboardingScreen.kt`):** Added Jetpack Compose `Modifier.semantics { contentType = ContentType.Username / NewUsername / Password / NewPassword }` autofill hints so Android Autofill (Proton Pass, Bitwarden, Google Password Manager) always targets the exact right field.
+
+### Notes Overview (Web & Android Tablet Dual-Pane)
+- **Defer moving edited notes to #1 until you leave the note:** In dual-pane views (Web App and Android Tablet), editing a note now keeps its card calmly anchored in its original list position while you type (instead of jumping to the top on the first auto-save), and promotes it to #1 as soon as you switch to another note or exit the editor.
+
+---
+
 ## [1.1.6] — 2026-12-26
 
 ### Web App

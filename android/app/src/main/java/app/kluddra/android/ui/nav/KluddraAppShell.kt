@@ -322,6 +322,15 @@ fun KluddraAppShell(
                     isInSinglePaneEditor = inSinglePaneDetail
                 }
 
+                // In dual-pane tablet layout, anchor the open note's list position until the user
+                // switches away or leaves the Notes tab so auto-saves don't jump the card to #1 mid-typing.
+                LaunchedEffect(isDualPane, activeNoteId) {
+                    notesVm.setActiveEditingNote(if (isDualPane) activeNoteId else null)
+                }
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onDispose { notesVm.setActiveEditingNote(null) }
+                }
+
                 LaunchedEffect(pendingShareNavigateNoteId) {
                     val noteId = pendingShareNavigateNoteId
                     if (noteId != null) {
