@@ -1,8 +1,8 @@
 services:
   kluddra:
     build:
-      context: ../server
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: server/Dockerfile
     container_name: kluddra-dev
     ports:
       - "8080:8080"

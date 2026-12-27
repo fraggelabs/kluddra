@@ -24,6 +24,7 @@ import (
 )
 
 type claimsCtxKey struct{}
+type clientIPCtxKey struct{}
 
 // Server wires HTTP routes, middleware, auth, sync, and export services.
 type Server struct {
@@ -100,11 +101,11 @@ func (s *Server) Handler() http.Handler {
 	// Embedded Kluddra Web App / Windows 11 PWA
 	mux.Handle("/", webui.Handler())
 
-	return s.withRecover(s.withSecurityHeaders(s.withSafeLogging(s.withGeneralRateLimit(mux))))
+	return s.withRecover(s.withClientIP(s.withSecurityHeaders(s.withSafeLogging(s.withGeneralRateLimit(s.withGzip(mux))))))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DB.PingContext(r.Context()); err != nil {
+	if err := s.store.ReadDB.PingContext(r.Context()); err != nil {
 		writeError(w, http.StatusServiceUnavailable, "DB_UNAVAILABLE", "database unavailable")
 		return
 	}
@@ -143,7 +144,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientIP := ClientIP(r, s.cfg.TrustedProxies)
+	clientIP := s.requestClientIP(r)
 	resp, err := s.authSvc.CompleteSetup(r.Context(), req.SetupCode, req.Username, req.Password, req.DeviceName)
 	if err != nil {
 		switch {
@@ -171,7 +172,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	clientIP := ClientIP(r, s.cfg.TrustedProxies)
+	clientIP := s.requestClientIP(r)
 
 	// Per-IP rate limit BEFORE parsing JSON or burning Argon2id CPU/RAM.
 	if !s.allowAuthIPRate(r, "login") {
@@ -240,7 +241,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRefresh(w http.ResponseWriter, r *http.Request) {
-	clientIP := ClientIP(r, s.cfg.TrustedProxies)
+	clientIP := s.requestClientIP(r)
 	if !s.allowAuthIPRate(r, "refresh") {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many token refresh attempts")
@@ -318,7 +319,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 	claims := getClaims(r.Context())
-	clientIP := ClientIP(r, s.cfg.TrustedProxies)
+	clientIP := s.requestClientIP(r)
 	revoked, err := s.authSvc.RevokeOtherSessions(r.Context(), claims.Sub, claims.SessionID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to revoke other sessions")
@@ -336,7 +337,7 @@ func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	claims := getClaims(r.Context())
-	clientIP := ClientIP(r, s.cfg.TrustedProxies)
+	clientIP := s.requestClientIP(r)
 	targetID := r.PathValue("id")
 	if !id.IsValidUUID(targetID) {
 		writeError(w, http.StatusBadRequest, "INVALID_ID", "invalid session id")
@@ -358,18 +359,56 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 	claims := getClaims(r.Context())
-	sinceSeq, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	// Support both canonical `since` and legacy web `since_seq` parameter so older cached PWAs
+	// immediately benefit from delta sync instead of pulling from 0.
+	sinceRaw := r.URL.Query().Get("since")
+	if sinceRaw == "" {
+		sinceRaw = r.URL.Query().Get("since_seq")
+	}
+	sinceSeq, _ := strconv.ParseInt(sinceRaw, 10, 64)
 	if sinceSeq < 0 {
 		sinceSeq = 0
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+
+	// Conditional ETag check for caught-up clients: avoids JSON serialization & body transfer (304 Not Modified).
+	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" && sinceSeq > 0 {
+		currentSeq, err := s.syncSvc.CurrentSeq(r.Context(), claims.Sub)
+		if err == nil && sinceSeq == currentSeq {
+			etag := syncETag(s.store.InstanceID, currentSeq)
+			if etagMatches(inm, etag) {
+				w.Header().Set("ETag", etag)
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+	}
 
 	resp, err := s.syncSvc.Pull(r.Context(), claims.Sub, sinceSeq, limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "SYNC_PULL_FAILED", "failed to pull changes")
 		return
 	}
+	if !resp.HasMore {
+		w.Header().Set("ETag", syncETag(resp.InstanceID, resp.CurrentSeq))
+	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func syncETag(instanceID string, seq int64) string {
+	return fmt.Sprintf(`W/"%s:%d"`, instanceID, seq)
+}
+
+func etagMatches(ifNoneMatch, etag string) bool {
+	if ifNoneMatch == "*" {
+		return true
+	}
+	for _, candidate := range strings.Split(ifNoneMatch, ",") {
+		if strings.TrimSpace(candidate) == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
@@ -597,26 +636,20 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	stamp := time.Now().UTC().Format("20060102")
 	switch format {
 	case "json":
-		data, err := export.BuildJSON(claims.Username, notes, items)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "EXPORT_FAILED", "failed to generate JSON export")
-			return
-		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="kluddra-export-%s.json"`, stamp))
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		if err := export.WriteJSON(w, claims.Username, notes, items); err != nil {
+			s.logger.Error("json export stream failed", "err", err)
+		}
 
 	case "markdown", "md", "zip":
-		data, err := export.BuildMarkdownZIP(notes, items)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "EXPORT_FAILED", "failed to generate Markdown archive")
-			return
-		}
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="kluddra-notes-%s.zip"`, stamp))
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		if err := export.WriteMarkdownZIP(w, notes, items); err != nil {
+			s.logger.Error("markdown zip export stream failed", "err", err)
+		}
 
 	default:
 		writeError(w, http.StatusBadRequest, "UNSUPPORTED_FORMAT", "format must be 'json' or 'markdown'")
@@ -670,8 +703,23 @@ func getClaims(ctx context.Context) auth.Claims {
 	return c
 }
 
+func (s *Server) withClientIP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := ClientIP(r, s.cfg.TrustedProxies)
+		ctx := context.WithValue(r.Context(), clientIPCtxKey{}, ip)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Server) requestClientIP(r *http.Request) string {
+	if ip, ok := r.Context().Value(clientIPCtxKey{}).(string); ok && ip != "" {
+		return ip
+	}
+	return ClientIP(r, s.cfg.TrustedProxies)
+}
+
 func (s *Server) allowAuthIPRate(r *http.Request, scope string) bool {
-	ip := ClientIP(r, s.cfg.TrustedProxies)
+	ip := s.requestClientIP(r)
 	return s.authIPLimiter.Allow(ip + "|" + scope)
 }
 
@@ -681,7 +729,7 @@ func (s *Server) withGeneralRateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip := ClientIP(r, s.cfg.TrustedProxies)
+		ip := s.requestClientIP(r)
 		if !s.apiLimiter.Allow(ip) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many requests")
@@ -795,7 +843,7 @@ func (s *Server) withSafeLogging(next http.Handler) http.Handler {
 			"path", r.URL.Path,
 			"status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds(),
-			"client_ip", ClientIP(r, s.cfg.TrustedProxies),
+			"client_ip", s.requestClientIP(r),
 		)
 	})
 }

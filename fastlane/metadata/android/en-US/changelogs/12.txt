@@ -1,0 +1,4 @@
+What's new in 1.1.8:
+• Major Android performance overhaul: ~12% faster cold start with bundled Baseline Profile, lazy OkHttp/Keystore init off the Main Thread, lightweight Room list projections, background preview parsing, and smoother 120 Hz scrolling/editing
+• Guaranteed save on editor exit via application-scoped flush
+• Server & Sync overhaul: gzip compression (~97% smaller sync payloads), ETag 304 Not Modified for idle syncs, concurrent SQLite WAL reader pool, streaming exports, and fixed >200-note sync pagination

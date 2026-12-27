@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -76,8 +77,14 @@ func runServer() error {
 		logger.Info("==================================================================")
 	}
 
-	// Background maintenance loop (daily online VACUUM INTO backup & expired trash cleanup)
-	go runMaintenanceLoop(ctx, cfg, store, logger)
+	// Background maintenance loop (daily online VACUUM INTO backup & expired trash cleanup).
+	// Tracked with WaitGroup so SIGTERM waits for any in-flight backup/cleanup before closing DB.
+	var bgWG sync.WaitGroup
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		runMaintenanceLoop(ctx, cfg, store, logger)
+	}()
 
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddress(),
@@ -104,16 +111,24 @@ func runServer() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+			bgWG.Wait()
 			return fmt.Errorf("graceful shutdown failed: %w", err)
 		}
+		bgWG.Wait()
 		logger.Info("kluddra server stopped cleanly")
 		return nil
 	case err := <-errCh:
+		stop()
+		bgWG.Wait()
 		return err
 	}
 }
 
 func runMaintenanceLoop(ctx context.Context, cfg config.Config, store *db.Store, logger *slog.Logger) {
+	// Run an initial non-blocking cleanup shortly after startup so short-lived containers still prune stale rows.
+	initialCleanup := time.NewTimer(30 * time.Second)
+	defer initialCleanup.Stop()
+
 	cleanupTicker := time.NewTicker(6 * time.Hour)
 	defer cleanupTicker.Stop()
 
@@ -128,15 +143,21 @@ func runMaintenanceLoop(ctx context.Context, cfg config.Config, store *db.Store,
 		select {
 		case <-ctx.Done():
 			return
+		case <-initialCleanup.C:
+			if err := store.CleanupExpired(ctx, cfg.TrashRetainDays); err != nil && ctx.Err() == nil {
+				logger.Error("startup expired cleanup failed", "err", err)
+			}
 		case <-cleanupTicker.C:
-			if err := store.CleanupExpired(ctx, cfg.TrashRetainDays); err != nil {
+			if err := store.CleanupExpired(ctx, cfg.TrashRetainDays); err != nil && ctx.Err() == nil {
 				logger.Error("expired cleanup failed", "err", err)
 			}
 		case <-backupCh:
 			backupDir := filepath.Join(cfg.DataDir, "backups")
 			path, err := store.Backup(ctx, backupDir)
 			if err != nil {
-				logger.Error("scheduled backup failed", "err", err)
+				if ctx.Err() == nil {
+					logger.Error("scheduled backup failed", "err", err)
+				}
 				continue
 			}
 			_ = db.PruneBackups(backupDir, cfg.BackupRetainDays)

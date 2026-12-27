@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode"
@@ -13,8 +14,9 @@ import (
 	"github.com/fraggelabs/kluddra/server/internal/model"
 )
 
-// BuildJSON serializes the user's complete notes and shopping list into an open JSON bundle.
-func BuildJSON(username string, notes []model.Note, items []model.ShoppingItem) ([]byte, error) {
+// WriteJSON streams the user's complete notes and shopping list directly to dst as indented JSON
+// without buffering the entire serialized bundle in memory.
+func WriteJSON(dst io.Writer, username string, notes []model.Note, items []model.ShoppingItem) error {
 	bundle := model.ExportBundle{
 		FormatVersion: 1,
 		ExportedAt:    time.Now().UTC().UnixMilli(),
@@ -23,15 +25,27 @@ func BuildJSON(username string, notes []model.Note, items []model.ShoppingItem) 
 		Notes:         notes,
 		ShoppingItems: items,
 	}
-	return json.MarshalIndent(bundle, "", "  ")
+	enc := json.NewEncoder(dst)
+	enc.SetIndent("", "  ")
+	return enc.Encode(bundle)
 }
 
-// BuildMarkdownZIP packages all notes as human-readable Markdown files plus shopping-list.md.
-func BuildMarkdownZIP(notes []model.Note, items []model.ShoppingItem) ([]byte, error) {
+// BuildJSON serializes the user's complete notes and shopping list into an open JSON bundle.
+func BuildJSON(username string, notes []model.Note, items []model.ShoppingItem) ([]byte, error) {
 	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+	if err := WriteJSON(&buf, username, notes, items); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
 
-	usedNames := make(map[string]int)
+// WriteMarkdownZIP streams all notes as Markdown files plus shopping-list.md directly to dst,
+// reusing a single scratch buffer instead of holding the entire archive in RAM.
+func WriteMarkdownZIP(dst io.Writer, notes []model.Note, items []model.ShoppingItem) error {
+	zw := zip.NewWriter(dst)
+
+	usedNames := make(map[string]int, len(notes))
+	var entryBuf bytes.Buffer
 	for _, n := range notes {
 		folder := "notes"
 		if n.TrashedAt != nil {
@@ -54,48 +68,63 @@ func BuildMarkdownZIP(notes []model.Note, items []model.ShoppingItem) ([]byte, e
 
 		w, err := zw.Create(filename)
 		if err != nil {
-			return nil, err
+			_ = zw.Close()
+			return err
 		}
 
-		var sb strings.Builder
-		sb.WriteString("---\n")
-		sb.WriteString(fmt.Sprintf("id: %s\n", n.ID))
-		sb.WriteString(fmt.Sprintf("created_at: %s\n", time.UnixMilli(n.CreatedAt).UTC().Format(time.RFC3339)))
-		sb.WriteString(fmt.Sprintf("updated_at: %s\n", time.UnixMilli(n.UpdatedAt).UTC().Format(time.RFC3339)))
-		sb.WriteString(fmt.Sprintf("pinned: %t\n", n.IsPinned))
-		sb.WriteString(fmt.Sprintf("read_only: %t\n", n.IsReadOnly))
-		sb.WriteString("---\n\n")
+		entryBuf.Reset()
+		entryBuf.WriteString("---\n")
+		entryBuf.WriteString("id: ")
+		entryBuf.WriteString(n.ID)
+		entryBuf.WriteString("\ncreated_at: ")
+		entryBuf.WriteString(time.UnixMilli(n.CreatedAt).UTC().Format(time.RFC3339))
+		entryBuf.WriteString("\nupdated_at: ")
+		entryBuf.WriteString(time.UnixMilli(n.UpdatedAt).UTC().Format(time.RFC3339))
+		entryBuf.WriteString(fmt.Sprintf("\npinned: %t\nread_only: %t\n---\n\n", n.IsPinned, n.IsReadOnly))
 		if strings.TrimSpace(n.Title) != "" {
-			sb.WriteString("# " + n.Title + "\n\n")
+			entryBuf.WriteString("# ")
+			entryBuf.WriteString(n.Title)
+			entryBuf.WriteString("\n\n")
 		}
-		sb.WriteString(n.Body)
+		entryBuf.WriteString(n.Body)
 		if !strings.HasSuffix(n.Body, "\n") {
-			sb.WriteString("\n")
+			entryBuf.WriteByte('\n')
 		}
-		if _, err := w.Write([]byte(sb.String())); err != nil {
-			return nil, err
+		if _, err := w.Write(entryBuf.Bytes()); err != nil {
+			_ = zw.Close()
+			return err
 		}
 	}
 
 	// Dedicated shopping list file
 	sw, err := zw.Create("shopping-list.md")
 	if err != nil {
-		return nil, err
+		_ = zw.Close()
+		return err
 	}
-	var ssb strings.Builder
-	ssb.WriteString("# Inköpslista / Shopping List\n\n")
+	entryBuf.Reset()
+	entryBuf.WriteString("# Inköpslista / Shopping List\n\n")
 	for _, item := range items {
-		mark := " "
 		if item.IsChecked {
-			mark = "x"
+			entryBuf.WriteString("- [x] ")
+		} else {
+			entryBuf.WriteString("- [ ] ")
 		}
-		ssb.WriteString(fmt.Sprintf("- [%s] %s\n", mark, item.Text))
+		entryBuf.WriteString(item.Text)
+		entryBuf.WriteByte('\n')
 	}
-	if _, err := sw.Write([]byte(ssb.String())); err != nil {
-		return nil, err
+	if _, err := sw.Write(entryBuf.Bytes()); err != nil {
+		_ = zw.Close()
+		return err
 	}
 
-	if err := zw.Close(); err != nil {
+	return zw.Close()
+}
+
+// BuildMarkdownZIP packages all notes as human-readable Markdown files plus shopping-list.md.
+func BuildMarkdownZIP(notes []model.Note, items []model.ShoppingItem) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := WriteMarkdownZIP(&buf, notes, items); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

@@ -21,9 +21,11 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// Store wraps SQLite with safe concurrency, WAL mode, migrations, and hot backups.
+// Store wraps SQLite with safe concurrency, WAL mode, separate reader/writer pools,
+// migrations, and hot backups.
 type Store struct {
-	DB         *sql.DB
+	DB         *sql.DB // Serialized writer connection (MaxOpenConns=1, BEGIN IMMEDIATE)
+	ReadDB     *sql.DB // Concurrent read-only pool (MaxOpenConns=4, query_only=ON)
 	DataDir    string
 	DBPath     string
 	InstanceID string
@@ -42,11 +44,15 @@ func Open(ctx context.Context, dataDir string, logger *slog.Logger) (*Store, err
 	_ = os.Remove(probeFile)
 
 	dbPath := filepath.Join(dataDir, "kluddra.db")
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)", filepath.ToSlash(dbPath))
+	slashPath := filepath.ToSlash(dbPath)
+	writerDSN := fmt.Sprintf(
+		"file:%s?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=cache_size(-16000)&_pragma=temp_store(MEMORY)",
+		slashPath,
+	)
 
-	sqlDB, err := sql.Open("sqlite", dsn)
+	sqlDB, err := sql.Open("sqlite", writerDSN)
 	if err != nil {
-		return nil, fmt.Errorf("open sqlite: %w", err)
+		return nil, fmt.Errorf("open sqlite writer: %w", err)
 	}
 
 	// Serialize writers in-process to prevent SQLITE_BUSY under concurrent sync pushes.
@@ -56,15 +62,17 @@ func Open(ctx context.Context, dataDir string, logger *slog.Logger) (*Store, err
 
 	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()
-		return nil, fmt.Errorf("ping sqlite: %w", err)
+		return nil, fmt.Errorf("ping sqlite writer: %w", err)
 	}
 
-	// Enforce critical PRAGMAs explicitly on the active connection.
+	// Enforce critical PRAGMAs explicitly on the active writer connection.
 	pragmas := []string{
 		"PRAGMA journal_mode = WAL;",
 		"PRAGMA synchronous = NORMAL;",
 		"PRAGMA foreign_keys = ON;",
 		"PRAGMA busy_timeout = 5000;",
+		"PRAGMA cache_size = -16000;",
+		"PRAGMA temp_store = MEMORY;",
 	}
 	for _, p := range pragmas {
 		if _, err := sqlDB.ExecContext(ctx, p); err != nil {
@@ -73,19 +81,42 @@ func Open(ctx context.Context, dataDir string, logger *slog.Logger) (*Store, err
 		}
 	}
 
+	// Concurrent read-only pool so SELECT queries (sync pull, token checks, healthcheck)
+	// never queue behind writes or daily VACUUM INTO backups under WAL mode.
+	readerDSN := fmt.Sprintf(
+		"file:%s?_pragma=query_only(ON)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=cache_size(-16000)&_pragma=temp_store(MEMORY)",
+		slashPath,
+	)
+	readDB, err := sql.Open("sqlite", readerDSN)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("open sqlite reader: %w", err)
+	}
+	readDB.SetMaxOpenConns(4)
+	readDB.SetMaxIdleConns(4)
+	readDB.SetConnMaxLifetime(0)
+	if err := readDB.PingContext(ctx); err != nil {
+		_ = readDB.Close()
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("ping sqlite reader: %w", err)
+	}
+
 	store := &Store{
 		DB:      sqlDB,
+		ReadDB:  readDB,
 		DataDir: dataDir,
 		DBPath:  dbPath,
 	}
 
 	if err := store.migrate(ctx, logger); err != nil {
+		_ = readDB.Close()
 		_ = sqlDB.Close()
 		return nil, err
 	}
 
 	instanceID, err := store.ensureInstanceID(ctx)
 	if err != nil {
+		_ = readDB.Close()
 		_ = sqlDB.Close()
 		return nil, err
 	}
@@ -156,17 +187,19 @@ func PruneBackups(backupDir string, retainDays int) error {
 	return nil
 }
 
-// CleanupExpired purges trashed notes older than trashRetainDays and old idempotency entries.
+// CleanupExpired purges trashed notes older than trashRetainDays, old idempotency entries,
+// expired sessions, and stale login lockouts, then runs PRAGMA optimize.
 func (s *Store) CleanupExpired(ctx context.Context, trashRetainDays int) error {
 	now := time.Now().UnixMilli()
 	trashCutoff := now - int64(trashRetainDays)*24*int64(time.Hour/time.Millisecond)
-	mutationCutoff := now - 30*24*int64(time.Hour/time.Millisecond)
+	mutationCutoff := now - 7*24*int64(time.Hour/time.Millisecond)
+	lockoutCutoff := now - 24*int64(time.Hour/time.Millisecond)
 
-	return s.WithWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		// Soft-trashed notes past retention become purged tombstones so clients learn about purge.
 		rows, err := tx.QueryContext(ctx, `
 			SELECT DISTINCT user_id FROM notes
-			WHERE trashed_at IS NOT NULL AND purged_at IS NULL AND trashed_at < ?
+			WHERE purged_at IS NULL AND trashed_at IS NOT NULL AND trashed_at < ?
 		`, trashCutoff)
 		if err != nil {
 			return err
@@ -193,7 +226,7 @@ func (s *Store) CleanupExpired(ctx context.Context, trashRetainDays int) error {
 			if _, err := tx.ExecContext(ctx, `
 				UPDATE notes
 				SET title = '', body = '', purged_at = ?, server_seq = ?, version = version + 1, updated_at = ?
-				WHERE user_id = ? AND trashed_at IS NOT NULL AND purged_at IS NULL AND trashed_at < ?
+				WHERE user_id = ? AND purged_at IS NULL AND trashed_at IS NOT NULL AND trashed_at < ?
 			`, now, seq, now, uid, trashCutoff); err != nil {
 				return err
 			}
@@ -205,14 +238,27 @@ func (s *Store) CleanupExpired(ctx context.Context, trashRetainDays int) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?`, now-7*24*int64(time.Hour/time.Millisecond)); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM login_lockouts WHERE last_failed_at < ?`, lockoutCutoff); err != nil {
+			return err
+		}
 		return nil
 	})
+	if err == nil {
+		s.writeMu.Lock()
+		_, _ = s.DB.ExecContext(ctx, "PRAGMA optimize;")
+		s.writeMu.Unlock()
+	}
+	return err
 }
 
 // CheckpointAndClose flushes the WAL cleanly during graceful shutdown.
 func (s *Store) CheckpointAndClose() error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	if s.ReadDB != nil {
+		_ = s.ReadDB.Close()
+	}
+	_, _ = s.DB.Exec("PRAGMA optimize;")
 	_, _ = s.DB.Exec("PRAGMA wal_checkpoint(TRUNCATE);")
 	return s.DB.Close()
 }

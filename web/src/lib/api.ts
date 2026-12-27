@@ -202,10 +202,21 @@ class KluddraApiClient {
     return res;
   }
 
-  async syncPull(sinceSeq: number, limit = 200): Promise<SyncPullResponse> {
-    const res = await this.authedFetch(`/api/v1/sync?since_seq=${sinceSeq}&limit=${limit}`);
+  async syncPull(
+    sinceSeq: number,
+    limit = 200,
+    ifNoneMatch?: string
+  ): Promise<{ notModified: true } | { notModified: false; data: SyncPullResponse }> {
+    const headers: Record<string, string> = {};
+    if (ifNoneMatch) {
+      headers['If-None-Match'] = ifNoneMatch;
+    }
+    const res = await this.authedFetch(`/api/v1/sync?since=${sinceSeq}&limit=${limit}`, { headers });
+    if (res.status === 304) {
+      return { notModified: true };
+    }
     if (!res.ok) throw await this.parseError(res);
-    return (await res.json()) as SyncPullResponse;
+    return { notModified: false, data: (await res.json()) as SyncPullResponse };
   }
 
   async syncPush(mutations: OutboxMutation[]): Promise<SyncPushResponse> {

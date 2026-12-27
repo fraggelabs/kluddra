@@ -182,14 +182,37 @@ class KluddraApiClient(
         }
     }
 
-    suspend fun syncPull(sinceSeq: Long, limit: Int = 200): SyncPullResponseDto =
-        authorizedRequest { baseUrl, token ->
+    suspend fun syncPull(
+        sinceSeq: Long,
+        limit: Int = 200,
+        ifNoneMatch: String? = null
+    ): SyncPullResponseDto? = withContext(Dispatchers.IO) {
+        val creds = preferences.getCredentials() ?: throw AuthExpiredException()
+        val baseUrl = requireAllowedUrl(creds.serverUrl, creds.allowLocalHttp)
+
+        suspend fun exec(token: String): HttpResponse =
             client.get("$baseUrl/api/v1/sync") {
                 header(HttpHeaders.Authorization, "Bearer $token")
+                if (!ifNoneMatch.isNullOrBlank()) {
+                    header(HttpHeaders.IfNoneMatch, ifNoneMatch)
+                }
                 parameter("since", sinceSeq)
                 parameter("limit", limit)
             }
+
+        var response = exec(creds.accessToken)
+        if (response.status == HttpStatusCode.Unauthorized) {
+            val newAccess = refreshAccessToken(baseUrl)
+            response = exec(newAccess)
+            if (response.status == HttpStatusCode.Unauthorized) {
+                throw AuthExpiredException()
+            }
         }
+        if (response.status == HttpStatusCode.NotModified) {
+            return@withContext null
+        }
+        parseOrThrow<SyncPullResponseDto>(response)
+    }
 
     suspend fun syncPush(request: SyncPushRequestDto): SyncPushResponseDto =
         authorizedRequest { baseUrl, token ->

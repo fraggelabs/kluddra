@@ -3,6 +3,21 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.8] — 2026-12-27
+
+### Android Performance & Stability
+- **Faster cold start & zero Main Thread I/O:** Cached Android Keystore `SecretKey` in memory and moved Keystore crypto, DataStore credential reads, `OkHttp`/`Ktor` lazy initialization, `WorkManager` scheduling, JSON serialization, and sync orchestration off the Main Thread (verified 0 `StrictMode` violations).
+- **Smoother 120 Hz scrolling & editing:** Added lightweight Room projections (`NoteListItem` capped at 1,024 chars with `has_more_body` + dedicated trash index `MIGRATION_3_4`), moved card preview Markdown parsing onto `Dispatchers.Default`, isolated `NoteEditorScreen`'s docked toolbar recompositions, eliminated `Integer` boxing in `BoldMarkdownVisualTransformation`, deferred animations into `graphicsLayer`/`drawBehind`, cached `DateTimeFormatter`, and reached 0 unstable composable parameters.
+- **Reliable `onCleared()` persistence & Baseline Profiles:** Flushed final unsaved edits on a shared `applicationScope` so ViewModel destruction never cancels pending saves, removed unused Compose dependencies, and bundled `androidx.profileinstaller` with a device-recorded ART Baseline Profile (~12% faster cold start).
+
+### Server, Sync & Web Performance
+- **Fixed sync pagination edge case (`GET /api/v1/sync`):** Trimmed paginated pages to a contiguous `(sinceSeq, cutoffSeq]` window so initial syncs with >200 notes and newer shopping items never skip notes.
+- **Fixed Web App 30s delta polling (`?since=`):** Fixed `web/src/lib/api.ts` sending `?since_seq=` instead of `?since=` (plus server-side backwards-compatible fallback for cached PWAs).
+- **HTTP gzip & conditional `ETag` / `304 Not Modified`:** Added pooled gzip compression for JSON API & embedded Web App assets (cutting initial sync payload ~97% and Web JS/CSS ~70%), short-circuited caught-up pulls, and added backwards-compatible `ETag` / `If-None-Match` (`304 Not Modified`, 0 bytes) across Server, Android, and Web.
+- **SQLite WAL concurrency, streaming exports & Docker polish:** Separated SQLite `ReadDB` (4 concurrent readers) from serialized `BEGIN IMMEDIATE` `WriterDB`, added a 30s in-memory session cache with instant revocation invalidation, added cleanup/session indexes (`006_performance_indexes.sql`), streamed JSON & Markdown ZIP exports directly to the response (~88% less ZIP memory), waited cleanly on background maintenance during `SIGTERM`, fixed `deploy/docker-compose.dev.yml` build context, and added BuildKit cache mounts in `server/Dockerfile`.
+
+---
+
 ## [1.1.7] — 2026-12-26
 
 ### Autofill & Password Managers (Web & Android)

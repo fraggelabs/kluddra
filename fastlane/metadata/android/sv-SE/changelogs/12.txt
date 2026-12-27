@@ -1,0 +1,4 @@
+Nyheter i 1.1.8:
+• Stort prestandalyft på Android: ~12 % snabbare kallstart med inbakad Baseline Profile, Keystore/OkHttp/I/O flyttat bort från huvudtråden, lätta Room-projektioner i listvyn och mjukare 120 Hz-scrollning och redigering
+• Garanterad sparning vid stängning av editorn (inget tappas vid snabb navigering)
+• Server- & synklyft: gzip-komprimering (~97 % mindre synkdata), ETag 304 Not Modified vid tomgångssynk, parallell SQLite WAL-läspool, streamad export och fixad paginering vid >200 anteckningar

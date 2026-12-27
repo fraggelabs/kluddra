@@ -32,15 +32,38 @@ func NewService(store *db.Store, cfg config.Config) *Service {
 	return &Service{store: store, cfg: cfg}
 }
 
+// CurrentSeq returns the user's current monotonic sync sequence number using the concurrent ReadDB.
+func (s *Service) CurrentSeq(ctx context.Context, userID string) (int64, error) {
+	var currentSeq int64
+	err := s.store.ReadDB.QueryRowContext(ctx, `SELECT sync_seq FROM users WHERE id = ?`, userID).Scan(&currentSeq)
+	return currentSeq, err
+}
+
 // Pull returns all notes and shopping items modified after sinceSeq for userID.
+// When pagination triggers (limit hit on either table), results are trimmed to a contiguous
+// sequence prefix (sinceSeq, cutoffSeq] so clients advancing sinceSeq = max(server_seq)
+// never skip items from the other table.
 func (s *Service) Pull(ctx context.Context, userID string, sinceSeq int64, limit int) (model.SyncPullResponse, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
 
-	var currentSeq int64
-	if err := s.store.DB.QueryRowContext(ctx, `SELECT sync_seq FROM users WHERE id = ?`, userID).Scan(&currentSeq); err != nil {
+	currentSeq, err := s.CurrentSeq(ctx, userID)
+	if err != nil {
 		return model.SyncPullResponse{}, err
+	}
+
+	// Fast-path: client is already caught up (or ahead after server restore; client detects currentSeq < sinceSeq).
+	if sinceSeq >= currentSeq {
+		return model.SyncPullResponse{
+			InstanceID:    s.store.InstanceID,
+			ServerVersion: config.Version,
+			APIVersion:    config.APIVersion,
+			CurrentSeq:    currentSeq,
+			HasMore:       false,
+			Notes:         []model.Note{},
+			ShoppingItems: []model.ShoppingItem{},
+		}, nil
 	}
 
 	notes, notesMore, err := s.queryNotesSince(ctx, userID, sinceSeq, limit)
@@ -52,12 +75,43 @@ func (s *Service) Pull(ctx context.Context, userID string, sinceSeq int64, limit
 		return model.SyncPullResponse{}, err
 	}
 
+	hasMore := notesMore || itemsMore
+	if hasMore {
+		var cutoffSeq int64
+		if notesMore && len(notes) > 0 {
+			cutoffSeq = notes[len(notes)-1].ServerSeq
+		}
+		if itemsMore && len(items) > 0 {
+			itemCutoff := items[len(items)-1].ServerSeq
+			if cutoffSeq == 0 || itemCutoff < cutoffSeq {
+				cutoffSeq = itemCutoff
+			}
+		}
+		if cutoffSeq > 0 {
+			trimmedNotes := notes[:0]
+			for _, n := range notes {
+				if n.ServerSeq <= cutoffSeq {
+					trimmedNotes = append(trimmedNotes, n)
+				}
+			}
+			notes = trimmedNotes
+
+			trimmedItems := items[:0]
+			for _, it := range items {
+				if it.ServerSeq <= cutoffSeq {
+					trimmedItems = append(trimmedItems, it)
+				}
+			}
+			items = trimmedItems
+		}
+	}
+
 	return model.SyncPullResponse{
 		InstanceID:    s.store.InstanceID,
 		ServerVersion: config.Version,
 		APIVersion:    config.APIVersion,
 		CurrentSeq:    currentSeq,
-		HasMore:       notesMore || itemsMore,
+		HasMore:       hasMore,
 		Notes:         notes,
 		ShoppingItems: items,
 	}, nil
@@ -86,9 +140,21 @@ func (s *Service) Push(ctx context.Context, userID string, req model.SyncPushReq
 			if err != nil {
 				return err
 			}
+			if res.Note != nil && res.Note.ServerSeq > currentSeq {
+				currentSeq = res.Note.ServerSeq
+			}
+			if res.ConflictCopy != nil && res.ConflictCopy.ServerSeq > currentSeq {
+				currentSeq = res.ConflictCopy.ServerSeq
+			}
+			if res.ShoppingItem != nil && res.ShoppingItem.ServerSeq > currentSeq {
+				currentSeq = res.ShoppingItem.ServerSeq
+			}
 			results = append(results, res)
 		}
-		return tx.QueryRowContext(ctx, `SELECT sync_seq FROM users WHERE id = ?`, userID).Scan(&currentSeq)
+		if currentSeq == 0 {
+			return tx.QueryRowContext(ctx, `SELECT sync_seq FROM users WHERE id = ?`, userID).Scan(&currentSeq)
+		}
+		return nil
 	})
 	if err != nil {
 		return model.SyncPushResponse{}, err
@@ -114,18 +180,18 @@ func (s *Service) ListNotes(ctx context.Context, userID string, includeTrashed b
 	}
 	query += ` ORDER BY is_pinned DESC, updated_at DESC`
 
-	rows, err := s.store.DB.QueryContext(ctx, query, userID)
+	rows, err := s.store.ReadDB.QueryContext(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanNotes(rows)
+	return scanNotes(rows, 32)
 }
 
 // GetNote fetches a single non-purged note owned by userID.
 func (s *Service) GetNote(ctx context.Context, userID, noteID string) (model.Note, error) {
 	var n model.Note
-	err := s.scanNoteRow(s.store.DB.QueryRowContext(ctx, `
+	err := s.scanNoteRow(s.store.ReadDB.QueryRowContext(ctx, `
 		SELECT id, title, body, color, is_pinned, is_read_only, version, server_seq,
 		       conflict_of_note_id, created_at, updated_at, trashed_at, purged_at
 		FROM notes
@@ -324,7 +390,7 @@ func (s *Service) DeleteNote(ctx context.Context, userID, noteID string, permane
 
 // ListShoppingItems returns all non-deleted shopping items ordered for display.
 func (s *Service) ListShoppingItems(ctx context.Context, userID string) ([]model.ShoppingItem, error) {
-	rows, err := s.store.DB.QueryContext(ctx, `
+	rows, err := s.store.ReadDB.QueryContext(ctx, `
 		SELECT id, text, is_checked, sort_order, version, server_seq, created_at, updated_at, deleted_at
 		FROM shopping_items
 		WHERE user_id = ? AND deleted_at IS NULL
@@ -334,7 +400,7 @@ func (s *Service) ListShoppingItems(ctx context.Context, userID string) ([]model
 		return nil, err
 	}
 	defer rows.Close()
-	return scanShoppingItems(rows)
+	return scanShoppingItems(rows, 32)
 }
 
 // UpsertShoppingItem creates or updates a shopping item via CRUD API.
@@ -1053,7 +1119,7 @@ func (s *Service) validateNoteContent(title, body string) error {
 }
 
 func (s *Service) queryNotesSince(ctx context.Context, userID string, sinceSeq int64, limit int) ([]model.Note, bool, error) {
-	rows, err := s.store.DB.QueryContext(ctx, `
+	rows, err := s.store.ReadDB.QueryContext(ctx, `
 		SELECT id, title, body, color, is_pinned, is_read_only, version, server_seq,
 		       conflict_of_note_id, created_at, updated_at, trashed_at, purged_at
 		FROM notes
@@ -1066,7 +1132,7 @@ func (s *Service) queryNotesSince(ctx context.Context, userID string, sinceSeq i
 	}
 	defer rows.Close()
 
-	notes, err := scanNotes(rows)
+	notes, err := scanNotes(rows, min(limit, 64))
 	if err != nil {
 		return nil, false, err
 	}
@@ -1078,7 +1144,7 @@ func (s *Service) queryNotesSince(ctx context.Context, userID string, sinceSeq i
 }
 
 func (s *Service) queryShoppingSince(ctx context.Context, userID string, sinceSeq int64, limit int) ([]model.ShoppingItem, bool, error) {
-	rows, err := s.store.DB.QueryContext(ctx, `
+	rows, err := s.store.ReadDB.QueryContext(ctx, `
 		SELECT id, text, is_checked, sort_order, version, server_seq, created_at, updated_at, deleted_at
 		FROM shopping_items
 		WHERE user_id = ? AND server_seq > ?
@@ -1090,7 +1156,7 @@ func (s *Service) queryShoppingSince(ctx context.Context, userID string, sinceSe
 	}
 	defer rows.Close()
 
-	items, err := scanShoppingItems(rows)
+	items, err := scanShoppingItems(rows, min(limit, 32))
 	if err != nil {
 		return nil, false, err
 	}
@@ -1204,8 +1270,8 @@ func (s *Service) scanNoteRow(row *sql.Row, n *model.Note) error {
 	return nil
 }
 
-func scanNotes(rows *sql.Rows) ([]model.Note, error) {
-	out := make([]model.Note, 0)
+func scanNotes(rows *sql.Rows, initialCap int) ([]model.Note, error) {
+	out := make([]model.Note, 0, initialCap)
 	for rows.Next() {
 		var n model.Note
 		var pinned, readOnly int
@@ -1236,8 +1302,8 @@ func scanNotes(rows *sql.Rows) ([]model.Note, error) {
 	return out, rows.Err()
 }
 
-func scanShoppingItems(rows *sql.Rows) ([]model.ShoppingItem, error) {
-	out := make([]model.ShoppingItem, 0)
+func scanShoppingItems(rows *sql.Rows, initialCap int) ([]model.ShoppingItem, error) {
+	out := make([]model.ShoppingItem, 0, initialCap)
 	for rows.Next() {
 		var item model.ShoppingItem
 		var checked int

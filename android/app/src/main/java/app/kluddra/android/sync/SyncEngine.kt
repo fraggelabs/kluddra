@@ -208,7 +208,13 @@ class SyncEngine(
         var sinceSeq = meta.lastPulledSeq
 
         while (true) {
-            val pull = api.syncPull(sinceSeq = sinceSeq, limit = 200)
+            val ifNoneMatch = if (sinceSeq > 0L && !meta.serverInstanceId.isNullOrBlank()) {
+                "W/\"${meta.serverInstanceId}:$sinceSeq\""
+            } else {
+                null
+            }
+            val pull = api.syncPull(sinceSeq = sinceSeq, limit = 200, ifNoneMatch = ifNoneMatch)
+                ?: break // 304 Not Modified: already caught up with 0 bytes transferred!
 
             // Detect restored server backup or replaced server instance -> full safe re-pull from 0.
             val instanceChanged = meta.serverInstanceId != null && meta.serverInstanceId != pull.instanceId

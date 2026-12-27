@@ -36,6 +36,8 @@ const (
 	maxArgon2Parallelism  = 8
 	lockoutResetWindow    = 24 * time.Hour
 	maxLockoutRows        = 10_000
+	sessionCacheTTL       = 30 * time.Second
+	maxSessionCacheItems  = 2048
 )
 
 var (
@@ -77,6 +79,12 @@ type Claims struct {
 	ExpiresAt int64  `json:"exp"`
 }
 
+type cachedSession struct {
+	userID      string
+	expiresAtMs int64
+	cachedUntil time.Time
+}
+
 type Service struct {
 	store     *db.Store
 	cfg       config.Config
@@ -87,6 +95,9 @@ type Service struct {
 	setupCode          string
 	setupCodeGenerated bool
 	setupFailures      int
+
+	sessionCacheMu sync.RWMutex
+	sessionCache   map[string]cachedSession
 }
 
 // NewService initializes authentication, loading or generating the persistent JWT signing key.
@@ -97,10 +108,11 @@ func NewService(ctx context.Context, store *db.Store, cfg config.Config) (*Servi
 	}
 
 	svc := &Service{
-		store:     store,
-		cfg:       cfg,
-		jwtSecret: secret,
-		argonSem:  make(chan struct{}, maxConcurrentArgon2),
+		store:        store,
+		cfg:          cfg,
+		jwtSecret:    secret,
+		argonSem:     make(chan struct{}, maxConcurrentArgon2),
+		sessionCache: make(map[string]cachedSession),
 	}
 
 	required, err := svc.IsSetupRequired(ctx)
@@ -136,7 +148,7 @@ func (s *Service) SetupCode() string {
 // IsSetupRequired returns true when no user accounts exist yet.
 func (s *Service) IsSetupRequired(ctx context.Context) (bool, error) {
 	var count int
-	if err := s.store.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+	if err := s.store.ReadDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
 		return false, err
 	}
 	return count == 0, nil
@@ -268,7 +280,7 @@ func (s *Service) Login(ctx context.Context, username, password, deviceName stri
 
 	var user model.User
 	var isAdmin int
-	err := s.store.DB.QueryRowContext(ctx, `
+	err := s.store.ReadDB.QueryRowContext(ctx, `
 		SELECT id, username, password_hash, is_admin, sync_seq, created_at, updated_at
 		FROM users WHERE username = ?
 	`, username).Scan(&user.ID, &user.Username, &user.PasswordHash, &isAdmin, &user.SyncSeq, &user.CreatedAt, &user.UpdatedAt)
@@ -309,8 +321,9 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, deviceName strin
 	newSessionID := id.NewUUIDv7()
 
 	var (
-		user        model.User
-		tokenReused bool
+		user         model.User
+		oldSessionID string
+		tokenReused  bool
 	)
 
 	err = s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
@@ -333,6 +346,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, deviceName strin
 		if scanErr != nil {
 			return scanErr
 		}
+		oldSessionID = sessionID
 
 		// Reuse detection: a previously rotated or revoked token was replayed!
 		// Revoke the entire family and COMMIT that revocation before returning ErrTokenReused.
@@ -343,6 +357,7 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, deviceName strin
 			`, nowMs, tokenFamily); e != nil {
 				return e
 			}
+			user.ID = userID
 			tokenReused = true
 			return nil
 		}
@@ -381,7 +396,11 @@ func (s *Service) Refresh(ctx context.Context, rawRefreshToken, deviceName strin
 		return model.AuthTokensResponse{}, err
 	}
 	if tokenReused {
+		s.invalidateUserSessionsCache(user.ID, "")
 		return model.AuthTokensResponse{}, ErrTokenReused
+	}
+	if oldSessionID != "" {
+		s.invalidateSessionCache(oldSessionID)
 	}
 
 	claims := Claims{
@@ -412,13 +431,17 @@ func (s *Service) Logout(ctx context.Context, userID, sessionID string) error {
 		return nil
 	}
 	now := time.Now().UnixMilli()
-	return s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
+	err := s.store.WithWriteTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			UPDATE sessions SET revoked_at = COALESCE(revoked_at, ?)
 			WHERE id = ? AND user_id = ?
 		`, now, sessionID, userID)
 		return err
 	})
+	if err == nil {
+		s.invalidateSessionCache(sessionID)
+	}
+	return err
 }
 
 // RevokeOtherSessions revokes all active sessions for userID except currentSessionID.
@@ -441,6 +464,9 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, userID, currentSessio
 		revoked = n
 		return nil
 	})
+	if err == nil {
+		s.invalidateUserSessionsCache(userID, currentSessionID)
+	}
 	return revoked, err
 }
 
@@ -457,7 +483,7 @@ func (s *Service) CheckLoginLockout(ctx context.Context, clientIP, username stri
 			return nil
 		}
 		var lockedUntil int64
-		err := s.store.DB.QueryRowContext(ctx, `
+		err := s.store.ReadDB.QueryRowContext(ctx, `
 			SELECT locked_until FROM login_lockouts WHERE scope = ? AND key = ?
 		`, scope, key).Scan(&lockedUntil)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -601,7 +627,7 @@ func lockoutDurationForFailures(failedCount int) time.Duration {
 // ListSessions returns active non-revoked sessions for the user.
 func (s *Service) ListSessions(ctx context.Context, userID, currentSessionID string) ([]model.SessionInfo, error) {
 	now := time.Now().UnixMilli()
-	rows, err := s.store.DB.QueryContext(ctx, `
+	rows, err := s.store.ReadDB.QueryContext(ctx, `
 		SELECT id, device_name, created_at, last_used_at, expires_at
 		FROM sessions
 		WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
@@ -672,16 +698,68 @@ func (s *Service) VerifyAccessToken(ctx context.Context, token string) (Claims, 
 	}
 
 	// Ensure session is still active (supports immediate remote session revocation).
+	// Short-lived in-memory cache with eager invalidation on Logout/Revoke/Refresh avoids a
+	// SQLite roundtrip on every API request while preserving instant session revocation.
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	if s.isSessionCachedValid(claims.SessionID, claims.Sub, now, nowMs) {
+		return claims, nil
+	}
+
 	var revokedAt sql.NullInt64
 	var expiresAt int64
-	err = s.store.DB.QueryRowContext(ctx, `
+	err = s.store.ReadDB.QueryRowContext(ctx, `
 		SELECT revoked_at, expires_at FROM sessions WHERE id = ? AND user_id = ?
 	`, claims.SessionID, claims.Sub).Scan(&revokedAt, &expiresAt)
-	if err != nil || revokedAt.Valid || time.Now().UnixMilli() >= expiresAt {
+	if err != nil || revokedAt.Valid || nowMs >= expiresAt {
 		return Claims{}, ErrInvalidToken
 	}
 
+	s.cacheActiveSession(claims.SessionID, claims.Sub, expiresAt, now)
 	return claims, nil
+}
+
+func (s *Service) isSessionCachedValid(sessionID, userID string, now time.Time, nowMs int64) bool {
+	s.sessionCacheMu.RLock()
+	entry, ok := s.sessionCache[sessionID]
+	s.sessionCacheMu.RUnlock()
+	return ok && entry.userID == userID && now.Before(entry.cachedUntil) && nowMs < entry.expiresAtMs
+}
+
+func (s *Service) cacheActiveSession(sessionID, userID string, expiresAtMs int64, now time.Time) {
+	s.sessionCacheMu.Lock()
+	defer s.sessionCacheMu.Unlock()
+	if len(s.sessionCache) >= maxSessionCacheItems {
+		for k, v := range s.sessionCache {
+			if !now.Before(v.cachedUntil) {
+				delete(s.sessionCache, k)
+			}
+		}
+		if len(s.sessionCache) >= maxSessionCacheItems {
+			clear(s.sessionCache)
+		}
+	}
+	s.sessionCache[sessionID] = cachedSession{
+		userID:      userID,
+		expiresAtMs: expiresAtMs,
+		cachedUntil: now.Add(sessionCacheTTL),
+	}
+}
+
+func (s *Service) invalidateSessionCache(sessionID string) {
+	s.sessionCacheMu.Lock()
+	delete(s.sessionCache, sessionID)
+	s.sessionCacheMu.Unlock()
+}
+
+func (s *Service) invalidateUserSessionsCache(userID, keepSessionID string) {
+	s.sessionCacheMu.Lock()
+	for sid, entry := range s.sessionCache {
+		if entry.userID == userID && sid != keepSessionID {
+			delete(s.sessionCache, sid)
+		}
+	}
+	s.sessionCacheMu.Unlock()
 }
 
 // HashPassword produces an Argon2id PHC-encoded password hash, bounded by a concurrency semaphore.
