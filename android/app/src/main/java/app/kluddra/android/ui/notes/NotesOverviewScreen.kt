@@ -94,9 +94,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -388,7 +386,7 @@ fun NotesOverviewScreen(
         KluddraPullToRefreshBox(
             isRefreshing = state.isRefreshing,
             isAtTop = isAtTop,
-            isScrollInProgress = gridState.isScrollInProgress,
+            isScrollInProgressProvider = { gridState.isScrollInProgress },
             onRefresh = onRefresh,
             enabled = isSyncEnabled,
             modifier = Modifier
@@ -430,9 +428,6 @@ fun NotesOverviewScreen(
                     verticalItemSpacing = 12.dp,
                     modifier = Modifier
                         .fillMaxSize()
-                        .preferredFrameRate(
-                            if (gridState.isScrollInProgress) FrameRateCategory.High else FrameRateCategory.Default
-                        )
                         .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.End))
                         .nestedScroll(topBarState.nestedScrollConnection)
                 ) {

@@ -93,10 +93,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -532,9 +530,6 @@ fun NoteEditorScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .preferredFrameRate(
-                            if (scrollState.isScrollInProgress) FrameRateCategory.High else FrameRateCategory.Default
-                        )
                         .verticalScroll(scrollState)
                         .padding(horizontal = 22.dp)
                         .widthIn(max = 720.dp)

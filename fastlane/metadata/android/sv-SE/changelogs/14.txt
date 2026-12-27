@@ -1,0 +1,4 @@
+Nyheter i 1.1.10:
+• Fixade 60 Hz-strypning på Android 15/16-mobiler genom att stänga av ViewRootImpls ARR-energisparbalansering och begära skärmens högsta uppdateringsfrekvens (t.ex. 120 Hz)
+• Tog bort buggiga Compose preferredFrameRate-anrop (NaN-omritning + extra listlager)
+• Tog bort rekompositioner vid scrollstart/stopp i pull-to-refresh och slog ihop NoteCard till ett enda GPU-graphicsLayer

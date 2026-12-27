@@ -1,0 +1,4 @@
+What's new in 1.1.10:
+• Fixed 60 Hz throttling on Android 15/16 high-refresh-rate phones by disabling ViewRootImpl ARR power-savings balancing and requesting the display's max refresh rate (e.g. 120 Hz)
+• Removed buggy Compose preferredFrameRate modifier calls (NaN draw invalidation + full-list layer overhead)
+• Eliminated scroll start/stop recompositions in pull-to-refresh and collapsed NoteCard to a single GPU graphicsLayer

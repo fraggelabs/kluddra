@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -485,7 +486,7 @@ fun KluddraAddFab(
 fun KluddraPullToRefreshBox(
     isRefreshing: Boolean,
     isAtTop: Boolean,
-    isScrollInProgress: Boolean,
+    isScrollInProgressProvider: () -> Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -494,11 +495,15 @@ fun KluddraPullToRefreshBox(
     val pullState = rememberPullToRefreshState()
     var armedAtTop by remember { mutableStateOf(isAtTop) }
 
-    LaunchedEffect(isAtTop, isScrollInProgress) {
+    LaunchedEffect(isAtTop) {
         if (!isAtTop) {
             armedAtTop = false
-        } else if (!isScrollInProgress) {
-            armedAtTop = true
+        } else {
+            snapshotFlow(isScrollInProgressProvider).collect { scrolling ->
+                if (!scrolling) {
+                    armedAtTop = true
+                }
+            }
         }
     }
 
@@ -1003,16 +1008,6 @@ fun NoteCard(
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val scale = pressScaleState.value
-                scaleX = scale
-                scaleY = scale
-                shadowElevation = cardShadowElevation.toPx()
-                this.shape = shape
-                ambientShadowColor = elev.cardAmbientShadow
-                spotShadowColor = elev.cardSpotShadow
-                clip = false
-            }
             .drawBehind {
                 val selectionAlpha = selectionAlphaState.value
                 if (selectionAlpha > 0.001f) {
@@ -1029,7 +1024,16 @@ fun NoteCard(
                     )
                 }
             }
-            .clip(shape)
+            .graphicsLayer {
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = cardShadowElevation.toPx()
+                this.shape = shape
+                ambientShadowColor = elev.cardAmbientShadow
+                spotShadowColor = elev.cardSpotShadow
+                clip = true
+            }
             .semantics { contentDescription = cardDescription }
             .combinedClickable(
                 interactionSource = interactionSource,

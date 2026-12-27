@@ -3,6 +3,15 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.10] — 2026-12-27
+
+### Android 120 Hz True High Refresh Rate Fix
+- **Opted out of Android 15/16 ARR 60 Hz power-saving throttling (`MainActivity`):** Set `window.isFrameRatePowerSavingsBalanced = false` and `window.frameRateBoostOnTouchEnabled = true` on API 35+, and requested the display's maximum supported refresh rate via `window.attributes.preferredRefreshRate` on high-refresh-rate panels (≥ 75 Hz). Hardware LTPO still scales down when idle and system 60 Hz / Battery Saver ceilings remain respected.
+- **Removed buggy Compose `1.12.1` `Modifier.preferredFrameRate(...)` calls:** Removed `.preferredFrameRate(if (...isScrollInProgress) High else Default)` from `NotesOverviewScreen`, `ShoppingListScreen`, and `NoteEditorScreen` after verifying that `FrameRateCategory.Default` (`Float.NaN`) triggers `NaN != NaN` draw invalidations, adds an extra full-list `graphicsLayer`, and forces full-screen recompositions at scroll start/stop.
+- **Zero-recomposition pull-to-refresh & single-layer `NoteCard`:** Switched `KluddraPullToRefreshBox` to read `isScrollInProgress` via `snapshotFlow` (eliminating scroll start/stop recompositions) and merged `NoteCard`'s shadow, press scale, and rounded `clip = true` into one single `graphicsLayer`.
+
+---
+
 ## [1.1.9] — 2026-12-27
 
 ### Android 120 Hz Smoothness & Rendering
