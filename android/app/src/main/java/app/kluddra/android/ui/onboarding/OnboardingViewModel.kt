@@ -1,5 +1,6 @@
 package app.kluddra.android.ui.onboarding
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,7 @@ enum class OnboardingStep {
     SIGN_IN
 }
 
+@Immutable
 data class OnboardingUiState(
     val step: OnboardingStep = OnboardingStep.WELCOME,
     val serverUrlInput: String = "",

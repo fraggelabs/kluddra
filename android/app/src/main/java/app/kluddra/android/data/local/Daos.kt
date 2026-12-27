@@ -1,11 +1,36 @@
 package app.kluddra.android.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
+
+@Immutable
+data class NoteListItem(
+    val id: String,
+    val title: String,
+    @ColumnInfo(name = "body_preview")
+    val bodyPreview: String,
+    @ColumnInfo(name = "has_more_body")
+    val hasMoreBody: Boolean,
+    val color: String,
+    @ColumnInfo(name = "is_pinned")
+    val isPinned: Boolean,
+    @ColumnInfo(name = "is_read_only")
+    val isReadOnly: Boolean,
+    val version: Long,
+    @ColumnInfo(name = "conflict_of_note_id")
+    val conflictOfNoteId: String?,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+    @ColumnInfo(name = "trashed_at")
+    val trashedAt: Long?
+)
 
 data class NoteColorSlot(
     val id: String,
@@ -18,16 +43,24 @@ data class NoteColorSlot(
 interface NoteDao {
     @Query(
         """
-        SELECT * FROM notes
+        SELECT id, title, SUBSTR(body, 1, 1024) AS body_preview,
+               (LENGTH(body) > 1024) AS has_more_body,
+               color, is_pinned, is_read_only, version,
+               conflict_of_note_id, created_at, updated_at, trashed_at
+        FROM notes
         WHERE trashed_at IS NULL AND purged_at IS NULL
         ORDER BY is_pinned DESC, updated_at DESC
         """
     )
-    fun observeActiveNotes(): Flow<List<NoteEntity>>
+    fun observeActiveNotes(): Flow<List<NoteListItem>>
 
     @Query(
         """
-        SELECT notes.* FROM notes
+        SELECT notes.id, notes.title, SUBSTR(notes.body, 1, 1024) AS body_preview,
+               (LENGTH(notes.body) > 1024) AS has_more_body,
+               notes.color, notes.is_pinned, notes.is_read_only, notes.version,
+               notes.conflict_of_note_id, notes.created_at, notes.updated_at, notes.trashed_at
+        FROM notes
         JOIN notes_fts ON notes.rowid = notes_fts.rowid
         WHERE notes.trashed_at IS NULL
           AND notes.purged_at IS NULL
@@ -35,28 +68,36 @@ interface NoteDao {
         ORDER BY notes.is_pinned DESC, notes.updated_at DESC
         """
     )
-    fun searchActiveNotesFts(ftsQuery: String): Flow<List<NoteEntity>>
+    fun searchActiveNotesFts(ftsQuery: String): Flow<List<NoteListItem>>
 
     @Query(
         """
-        SELECT * FROM notes
+        SELECT id, title, SUBSTR(body, 1, 1024) AS body_preview,
+               (LENGTH(body) > 1024) AS has_more_body,
+               color, is_pinned, is_read_only, version,
+               conflict_of_note_id, created_at, updated_at, trashed_at
+        FROM notes
         WHERE trashed_at IS NULL AND purged_at IS NULL
           AND (title LIKE '%' || :query || '%' OR body LIKE '%' || :query || '%')
         ORDER BY is_pinned DESC, updated_at DESC
         """
     )
-    fun searchActiveNotesLike(query: String): Flow<List<NoteEntity>>
+    fun searchActiveNotesLike(query: String): Flow<List<NoteListItem>>
 
     @Query(
         """
-        SELECT * FROM notes
-        WHERE trashed_at IS NOT NULL AND purged_at IS NULL
+        SELECT id, title, SUBSTR(body, 1, 1024) AS body_preview,
+               (LENGTH(body) > 1024) AS has_more_body,
+               color, is_pinned, is_read_only, version,
+               conflict_of_note_id, created_at, updated_at, trashed_at
+        FROM notes
+        WHERE purged_at IS NULL AND trashed_at IS NOT NULL
         ORDER BY trashed_at DESC
         """
     )
-    fun observeTrashedNotes(): Flow<List<NoteEntity>>
+    fun observeTrashedNotes(): Flow<List<NoteListItem>>
 
-    @Query("SELECT COUNT(*) FROM notes WHERE trashed_at IS NOT NULL AND purged_at IS NULL")
+    @Query("SELECT COUNT(*) FROM notes WHERE purged_at IS NULL AND trashed_at IS NOT NULL")
     fun observeTrashedCount(): Flow<Int>
 
     @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
@@ -86,6 +127,17 @@ interface NoteDao {
 
     @Query("UPDATE notes SET version = :version, server_seq = :serverSeq WHERE id = :id")
     suspend fun updateSyncMetadataOnly(id: String, version: Long, serverSeq: Long)
+
+    @Query(
+        """
+        UPDATE notes
+        SET title = '', body = '', is_pinned = 0,
+            trashed_at = COALESCE(trashed_at, :now),
+            purged_at = :now, is_dirty = 1
+        WHERE id = :id
+        """
+    )
+    suspend fun purgeInPlace(id: String, now: Long)
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun hardDeleteById(id: String)

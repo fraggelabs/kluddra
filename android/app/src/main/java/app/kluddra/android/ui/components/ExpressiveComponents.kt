@@ -107,11 +107,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import app.kluddra.android.R
-import app.kluddra.android.data.local.NoteEntity
 import app.kluddra.android.sync.SyncStateKind
 import app.kluddra.android.sync.SyncStatus
 import app.kluddra.android.ui.notes.NoteBlockType
-import app.kluddra.android.ui.notes.NoteFormatting
+import app.kluddra.android.ui.notes.NoteCardUiModel
 import app.kluddra.android.ui.theme.LocalKluddraDarkTheme
 import app.kluddra.android.ui.theme.LocalKluddraElevation
 import app.kluddra.android.ui.theme.LocalKluddraSemantics
@@ -239,49 +238,66 @@ fun kluddraRaisedBorder(
     }
 }
 
+private fun fillMorphPath(
+    morph: Morph,
+    progress: Float,
+    rotationDegrees: Float,
+    size: Size,
+    outPath: Path
+) {
+    outPath.reset()
+    val w = size.width
+    val h = size.height
+    val rad = Math.toRadians(rotationDegrees.toDouble())
+    val cosA = cos(rad).toFloat()
+    val sinA = sin(rad).toFloat()
+
+    fun rx(nx: Float, ny: Float): Float {
+        val dx = nx - 0.5f
+        val dy = ny - 0.5f
+        return (0.5f + dx * cosA - dy * sinA) * w
+    }
+
+    fun ry(nx: Float, ny: Float): Float {
+        val dx = nx - 0.5f
+        val dy = ny - 0.5f
+        return (0.5f + dx * sinA + dy * cosA) * h
+    }
+
+    var first = true
+    morph.forEachCubic(progress.coerceIn(0f, 1f)) { cubic ->
+        if (first) {
+            outPath.moveTo(rx(cubic.anchor0X, cubic.anchor0Y), ry(cubic.anchor0X, cubic.anchor0Y))
+            first = false
+        }
+        outPath.cubicTo(
+            rx(cubic.control0X, cubic.control0Y), ry(cubic.control0X, cubic.control0Y),
+            rx(cubic.control1X, cubic.control1Y), ry(cubic.control1X, cubic.control1Y),
+            rx(cubic.anchor1X, cubic.anchor1Y), ry(cubic.anchor1X, cubic.anchor1Y)
+        )
+    }
+    outPath.close()
+}
+
 private class MorphPolygonShape(
     private val morph: Morph,
-    private val progress: Float,
-    private val rotationDegrees: Float
+    private val progressProvider: () -> Float,
+    private val rotationProvider: () -> Float,
+    private val reusablePath: Path
 ) : Shape {
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
-        val path = Path()
-        val w = size.width
-        val h = size.height
-        val rad = Math.toRadians(rotationDegrees.toDouble())
-        val cosA = cos(rad).toFloat()
-        val sinA = sin(rad).toFloat()
-
-        fun rx(nx: Float, ny: Float): Float {
-            val dx = nx - 0.5f
-            val dy = ny - 0.5f
-            return (0.5f + dx * cosA - dy * sinA) * w
-        }
-
-        fun ry(nx: Float, ny: Float): Float {
-            val dx = nx - 0.5f
-            val dy = ny - 0.5f
-            return (0.5f + dx * sinA + dy * cosA) * h
-        }
-
-        var first = true
-        morph.forEachCubic(progress.coerceIn(0f, 1f)) { cubic ->
-            if (first) {
-                path.moveTo(rx(cubic.anchor0X, cubic.anchor0Y), ry(cubic.anchor0X, cubic.anchor0Y))
-                first = false
-            }
-            path.cubicTo(
-                rx(cubic.control0X, cubic.control0Y), ry(cubic.control0X, cubic.control0Y),
-                rx(cubic.control1X, cubic.control1Y), ry(cubic.control1X, cubic.control1Y),
-                rx(cubic.anchor1X, cubic.anchor1Y), ry(cubic.anchor1X, cubic.anchor1Y)
-            )
-        }
-        path.close()
-        return Outline.Generic(path)
+        fillMorphPath(
+            morph = morph,
+            progress = progressProvider(),
+            rotationDegrees = rotationProvider(),
+            size = size,
+            outPath = reusablePath
+        )
+        return Outline.Generic(reusablePath)
     }
 }
 
@@ -308,32 +324,32 @@ fun KluddraAddFab(
     var spinClicks by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { entered = true }
 
-    val entryScale by animateFloatAsState(
+    val entryScaleState = animateFloatAsState(
         targetValue = if (entered) 1f else 0.78f,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
         label = "kluddra_fab_entry_scale"
     )
-    val entryRotation by animateFloatAsState(
+    val entryRotationState = animateFloatAsState(
         targetValue = if (entered) 0f else -20f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 320f),
         label = "kluddra_fab_entry_rot"
     )
-    val morphProgress by animateFloatAsState(
+    val morphProgressState = animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f),
         label = "kluddra_fab_morph"
     )
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (pressed) 0.91f else 1f,
         animationSpec = spring(dampingRatio = 0.48f, stiffness = 560f),
         label = "kluddra_fab_press_scale"
     )
-    val petalRotation by animateFloatAsState(
+    val petalRotationState = animateFloatAsState(
         targetValue = if (pressed) 22f else 0f,
         animationSpec = spring(dampingRatio = 0.52f, stiffness = 380f),
         label = "kluddra_fab_petal_rot"
     )
-    val iconRotation by animateFloatAsState(
+    val iconRotationState = animateFloatAsState(
         targetValue = (spinClicks * 90f) + if (pressed) 45f else 0f,
         animationSpec = spring(dampingRatio = 0.44f, stiffness = 380f),
         label = "kluddra_fab_icon_rot"
@@ -345,51 +361,74 @@ fun KluddraAddFab(
             end = MaterialShapes.Circle.normalized()
         )
     }
-    val combinedRotation = entryRotation + petalRotation
-    val fabShape = remember(cookieToCircleMorph, morphProgress, combinedRotation) {
+    val surfacePath = remember { Path() }
+    val shadowPath = remember { Path() }
+    val fabShape = remember(cookieToCircleMorph) {
         MorphPolygonShape(
             morph = cookieToCircleMorph,
-            progress = morphProgress,
-            rotationDegrees = combinedRotation
+            progressProvider = { morphProgressState.value },
+            rotationProvider = { entryRotationState.value + petalRotationState.value },
+            reusablePath = surfacePath
         )
     }
 
     val containerColor = MaterialTheme.colorScheme.primary
     val ambientPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val keyPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-    val combinedScale = entryScale * pressScale
+    val fabBorder = remember(darkTheme) {
+        BorderStroke(
+            width = 1.25.dp,
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (darkTheme) 0.42f else 0.34f),
+                0.45f to Color.Transparent,
+                1f to Color.Black.copy(alpha = if (darkTheme) 0.24f else 0.16f)
+            )
+        )
+    }
+    val fabSheenBrush = remember(darkTheme) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (darkTheme) 0.16f else 0.18f),
+            0.55f to Color.Transparent,
+            1f to Color.Black.copy(alpha = if (darkTheme) 0.08f else 0.06f)
+        )
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(66.dp)
             .graphicsLayer {
+                val combinedScale = entryScaleState.value * pressScaleState.value
                 scaleX = combinedScale
                 scaleY = combinedScale
             }
             .drawBehind {
-                val outline = fabShape.createOutline(size, layoutDirection, this)
-                if (outline is Outline.Generic) {
-                    val androidPath = outline.path.asAndroidPath()
-                    drawIntoCanvas { canvas ->
-                        ambientPaint.color = containerColor.toArgb()
-                        ambientPaint.setShadowLayer(
-                            if (pressed) 10.dp.toPx() else 16.dp.toPx(),
-                            0f,
-                            if (pressed) 3.dp.toPx() else 6.dp.toPx(),
-                            elev.fabAmbientShadow.toArgb()
-                        )
-                        canvas.nativeCanvas.drawPath(androidPath, ambientPaint)
+                fillMorphPath(
+                    morph = cookieToCircleMorph,
+                    progress = morphProgressState.value,
+                    rotationDegrees = entryRotationState.value + petalRotationState.value,
+                    size = size,
+                    outPath = shadowPath
+                )
+                val androidPath = shadowPath.asAndroidPath()
+                drawIntoCanvas { canvas ->
+                    ambientPaint.color = containerColor.toArgb()
+                    ambientPaint.setShadowLayer(
+                        if (pressed) 10.dp.toPx() else 16.dp.toPx(),
+                        0f,
+                        if (pressed) 3.dp.toPx() else 6.dp.toPx(),
+                        elev.fabAmbientShadow.toArgb()
+                    )
+                    canvas.nativeCanvas.drawPath(androidPath, ambientPaint)
 
-                        keyPaint.color = containerColor.toArgb()
-                        keyPaint.setShadowLayer(
-                            if (pressed) 4.dp.toPx() else 6.dp.toPx(),
-                            0f,
-                            if (pressed) 1.5.dp.toPx() else 3.dp.toPx(),
-                            elev.fabKeyShadow.toArgb()
-                        )
-                        canvas.nativeCanvas.drawPath(androidPath, keyPaint)
-                    }
+                    keyPaint.color = containerColor.toArgb()
+                    keyPaint.setShadowLayer(
+                        if (pressed) 4.dp.toPx() else 6.dp.toPx(),
+                        0f,
+                        if (pressed) 1.5.dp.toPx() else 3.dp.toPx(),
+                        elev.fabKeyShadow.toArgb()
+                    )
+                    canvas.nativeCanvas.drawPath(androidPath, keyPaint)
                 }
             }
     ) {
@@ -403,26 +442,13 @@ fun KluddraAddFab(
             shape = fabShape,
             color = containerColor,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            border = BorderStroke(
-                width = 1.25.dp,
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = if (darkTheme) 0.42f else 0.34f),
-                    0.45f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = if (darkTheme) 0.24f else 0.16f)
-                )
-            ),
+            border = fabBorder,
             shadowElevation = 0.dp,
             modifier = Modifier.size(66.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.background(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (darkTheme) 0.16f else 0.18f),
-                        0.55f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (darkTheme) 0.08f else 0.06f)
-                    )
-                )
+                modifier = Modifier.background(fabSheenBrush)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
@@ -430,7 +456,7 @@ fun KluddraAddFab(
                     modifier = Modifier
                         .size(30.dp)
                         .graphicsLayer {
-                            rotationZ = iconRotation
+                            rotationZ = iconRotationState.value
                         }
                 )
             }
@@ -531,7 +557,7 @@ fun DiscreetSyncIndicator(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.85f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
         label = "sync_btn_scale"
@@ -542,6 +568,7 @@ fun DiscreetSyncIndicator(
         modifier = modifier
             .size(26.dp)
             .graphicsLayer {
+                val scale = scaleState.value
                 scaleX = scale
                 scaleY = scale
             }
@@ -801,7 +828,7 @@ fun CircularHeaderButton(
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.88f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 750f),
         label = "header_btn_scale"
@@ -809,6 +836,7 @@ fun CircularHeaderButton(
 
     Box(
         modifier = modifier.graphicsLayer {
+            val scale = scaleState.value
             scaleX = scale
             scaleY = scale
         }
@@ -894,7 +922,7 @@ private fun kluddraNoteCardBorder(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteCard(
-    note: NoteEntity,
+    item: NoteCardUiModel,
     isSelected: Boolean,
     isCompactGrid: Boolean = true,
     dateLabel: String = "",
@@ -902,6 +930,8 @@ fun NoteCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val note = item.note
+    val preview = item.preview
     val darkTheme = LocalKluddraDarkTheme.current
     val haptic = LocalHapticFeedback.current
     val palette = NoteColor.resolveForNote(note.color, note.id)
@@ -912,14 +942,14 @@ fun NoteCard(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 650f),
         label = "note_card_press_scale"
     )
 
     val shape = NoteCardShape
-    val selectionAlpha by animateFloatAsState(
+    val selectionAlphaState = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = tween(160),
         label = "note_card_selection_ring"
@@ -930,15 +960,9 @@ fun NoteCard(
     // Cap every overview card by a single uniform visual content height (Header + Body) rather than
     // arbitrary block counts so every card with a fade-out is genuinely at the max card height, and
     // every card without a fade-out is strictly shorter and displays 100% of its text.
-    val maxPreviewBlocks = 12
     val maxCardContentHeight = if (isCompactGrid) 172.dp else 124.dp
     val minCardHeight = 72.dp
 
-    // Fast-path memoized preview parsing: scans at most maxPreviewBlocks + 1 lines and pre-renders
-    // inline bold once per body instead of running regexes on every scroll frame.
-    val preview = remember(note.body, maxPreviewBlocks) {
-        NoteFormatting.parsePreview(note.body, maxPreviewBlocks)
-    }
     val previewBlocks = preview.blocks
     val hasHeader = note.title.isNotBlank() || note.isPinned || note.isReadOnly
     val previewFadeBrush = remember(containerColor) {
@@ -949,21 +973,12 @@ fun NoteCard(
         )
     }
 
-    val cardDescription = remember(note.title, note.body, note.isPinned, note.isReadOnly) {
+    val cardDescription = remember(note.title, item.autoTitle, note.isPinned, note.isReadOnly) {
         buildString {
-            if (note.title.isNotBlank()) append(note.title) else append(NoteFormatting.autoGenerateTitle(note.body))
+            append(note.title.ifBlank { item.autoTitle })
             if (note.isPinned) append(", pinned")
             if (note.isReadOnly) append(", write-protected")
         }
-    }
-
-    val scaleModifier = if (pressScale != 1f) {
-        Modifier.graphicsLayer {
-            scaleX = pressScale
-            scaleY = pressScale
-        }
-    } else {
-        Modifier
     }
 
     Surface(
@@ -975,8 +990,13 @@ fun NoteCard(
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .then(scaleModifier)
+            .graphicsLayer {
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
+            }
             .drawBehind {
+                val selectionAlpha = selectionAlphaState.value
                 if (selectionAlpha > 0.001f) {
                     val gapPx = 3.dp.toPx()
                     val strokePx = 2.5.dp.toPx()

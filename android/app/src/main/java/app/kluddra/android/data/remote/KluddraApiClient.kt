@@ -22,8 +22,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
@@ -46,39 +48,43 @@ class KluddraApiClient(
 
     private val refreshMutex = Mutex()
 
-    private val client = HttpClient(OkHttp) {
-        followRedirects = false
-        engine {
-            config {
-                // Never follow HTTP/HTTPS redirects automatically: prevents credential/token
-                // leakage or HTTPS->HTTP downgrade via malicious 301/302 responses.
-                followRedirects(false)
-                followSslRedirects(false)
-                // Enforce TLS 1.2+ (MODERN_TLS) for all HTTPS connections; CLEARTEXT is strictly
-                // gated below by our network interceptor to RFC1918/local hosts only.
-                connectionSpecs(
-                    listOf(
-                        okhttp3.ConnectionSpec.MODERN_TLS,
-                        okhttp3.ConnectionSpec.CLEARTEXT
+    // Lazily constructed on Dispatchers.IO so OkHttp/Conscrypt/Ktor initialization (~250ms disk
+    // reads caught by StrictMode) NEVER touches the Main Thread or runs at all in Local-only mode.
+    private val client: HttpClient by lazy {
+        HttpClient(OkHttp) {
+            followRedirects = false
+            engine {
+                config {
+                    // Never follow HTTP/HTTPS redirects automatically: prevents credential/token
+                    // leakage or HTTPS->HTTP downgrade via malicious 301/302 responses.
+                    followRedirects(false)
+                    followSslRedirects(false)
+                    // Enforce TLS 1.2+ (MODERN_TLS) for all HTTPS connections; CLEARTEXT is strictly
+                    // gated below by our network interceptor to RFC1918/local hosts only.
+                    connectionSpecs(
+                        listOf(
+                            okhttp3.ConnectionSpec.MODERN_TLS,
+                            okhttp3.ConnectionSpec.CLEARTEXT
+                        )
                     )
-                )
-                // Network-level transport guard runs right before bytes hit the socket.
-                addNetworkInterceptor { chain ->
-                    val req = chain.request()
-                    if (!req.isHttps && !UrlSecurityPolicy.isPrivateLocalHost(req.url.host)) {
-                        throw java.io.IOException("Blocked cleartext HTTP request to public host: ${req.url.host}")
+                    // Network-level transport guard runs right before bytes hit the socket.
+                    addNetworkInterceptor { chain ->
+                        val req = chain.request()
+                        if (!req.isHttps && !UrlSecurityPolicy.isPrivateLocalHost(req.url.host)) {
+                            throw java.io.IOException("Blocked cleartext HTTP request to public host: ${req.url.host}")
+                        }
+                        chain.proceed(req)
                     }
-                    chain.proceed(req)
                 }
             }
-        }
-        install(ContentNegotiation) {
-            json(json)
-        }
-        install(HttpTimeout) {
-            connectTimeoutMillis = 10_000
-            requestTimeoutMillis = 25_000
-            socketTimeoutMillis = 25_000
+            install(ContentNegotiation) {
+                json(json)
+            }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10_000
+                requestTimeoutMillis = 25_000
+                socketTimeoutMillis = 25_000
+            }
         }
     }
 
@@ -87,15 +93,16 @@ class KluddraApiClient(
             .joinToString(" ")
             .ifBlank { "Android" }
 
-    suspend fun fetchServerInfo(baseUrl: String, allowLocalHttp: Boolean): ServerInfoDto {
-        val validUrl = requireAllowedUrl(baseUrl, allowLocalHttp)
-        val resp = client.get("$validUrl/api/v1/server-info")
-        return parseOrThrow(resp)
-    }
+    suspend fun fetchServerInfo(baseUrl: String, allowLocalHttp: Boolean): ServerInfoDto =
+        withContext(Dispatchers.IO) {
+            val validUrl = requireAllowedUrl(baseUrl, allowLocalHttp)
+            val resp = client.get("$validUrl/api/v1/server-info")
+            parseOrThrow(resp)
+        }
 
-    suspend fun fetchCurrentServerInfo(): ServerInfoDto? {
-        val creds = preferences.getCredentials() ?: return null
-        return runCatching { fetchServerInfo(creds.serverUrl, creds.allowLocalHttp) }.getOrNull()
+    suspend fun fetchCurrentServerInfo(): ServerInfoDto? = withContext(Dispatchers.IO) {
+        val creds = preferences.getCredentials() ?: return@withContext null
+        runCatching { fetchServerInfo(creds.serverUrl, creds.allowLocalHttp) }.getOrNull()
     }
 
     suspend fun completeSetup(
@@ -104,13 +111,13 @@ class KluddraApiClient(
         setupCode: String,
         username: String,
         password: String
-    ): AuthTokensResponseDto {
+    ): AuthTokensResponseDto = withContext(Dispatchers.IO) {
         val validUrl = requireAllowedUrl(baseUrl, allowLocalHttp)
         val resp = client.post("$validUrl/api/v1/auth/setup") {
             contentType(ContentType.Application.Json)
             setBody(SetupRequestDto(setupCode.trim(), username.trim(), password, deviceName()))
         }
-        return parseOrThrow(resp)
+        parseOrThrow(resp)
     }
 
     suspend fun login(
@@ -118,17 +125,17 @@ class KluddraApiClient(
         allowLocalHttp: Boolean,
         username: String,
         password: String
-    ): AuthTokensResponseDto {
+    ): AuthTokensResponseDto = withContext(Dispatchers.IO) {
         val validUrl = requireAllowedUrl(baseUrl, allowLocalHttp)
         val resp = client.post("$validUrl/api/v1/auth/login") {
             contentType(ContentType.Application.Json)
             setBody(LoginRequestDto(username.trim(), password, deviceName()))
         }
-        return parseOrThrow(resp)
+        parseOrThrow(resp)
     }
 
-    suspend fun logout() {
-        val creds = preferences.getCredentials() ?: return
+    suspend fun logout() = withContext(Dispatchers.IO) {
+        val creds = preferences.getCredentials() ?: return@withContext
         logout(creds)
     }
 
@@ -137,8 +144,8 @@ class KluddraApiClient(
      * Never reads or writes [preferences] so it is safe to run asynchronously after local logout
      * (even if the user immediately signs in to another server).
      */
-    suspend fun logout(creds: AuthCredentials) {
-        val validUrl = runCatching { requireAllowedUrl(creds.serverUrl, creds.allowLocalHttp) }.getOrNull() ?: return
+    suspend fun logout(creds: AuthCredentials) = withContext(Dispatchers.IO) {
+        val validUrl = runCatching { requireAllowedUrl(creds.serverUrl, creds.allowLocalHttp) }.getOrNull() ?: return@withContext
         withTimeoutOrNull(3_500L) {
             runCatching {
                 val resp = client.post("$validUrl/api/v1/auth/logout") {
@@ -217,7 +224,7 @@ class KluddraApiClient(
 
     private suspend inline fun <reified T> authorizedRequest(
         crossinline block: suspend (baseUrl: String, accessToken: String) -> HttpResponse
-    ): T {
+    ): T = withContext(Dispatchers.IO) {
         val creds = preferences.getCredentials() ?: throw AuthExpiredException()
         val baseUrl = requireAllowedUrl(creds.serverUrl, creds.allowLocalHttp)
 
@@ -229,12 +236,12 @@ class KluddraApiClient(
                 throw AuthExpiredException()
             }
         }
-        return parseOrThrow(response)
+        parseOrThrow(response)
     }
 
     private suspend fun authorizedEmptyRequest(
         block: suspend (baseUrl: String, accessToken: String) -> HttpResponse
-    ) {
+    ) = withContext(Dispatchers.IO) {
         val creds = preferences.getCredentials() ?: throw AuthExpiredException()
         val baseUrl = requireAllowedUrl(creds.serverUrl, creds.allowLocalHttp)
 

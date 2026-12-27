@@ -9,7 +9,9 @@ import app.kluddra.android.data.remote.ShoppingUpsertPayloadDto
 import app.kluddra.android.data.util.FractionalOrder
 import app.kluddra.android.data.util.UuidV7
 import app.kluddra.android.sync.SyncScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 class ShoppingRepository(
@@ -25,9 +27,9 @@ class ShoppingRepository(
      * Enqueues all locally created or modified shopping items when upgrading from Local-only mode
      * to a self-hosted Kluddra server.
      */
-    suspend fun enqueueAllLocalForSync() {
+    suspend fun enqueueAllLocalForSync() = withContext(Dispatchers.IO) {
         val localItems = shoppingDao.getActiveItemsOnce().filter { it.isDirty || it.version == 0L }
-        if (localItems.isEmpty()) return
+        if (localItems.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
         db.withTransaction {
             for (item in localItems) {
@@ -40,9 +42,9 @@ class ShoppingRepository(
      * Marks kept local shopping items dirty when signing out to Local-only mode so they will
      * cleanly sync if the user connects to a server later.
      */
-    suspend fun markAllLocalDirty() {
+    suspend fun markAllLocalDirty() = withContext(Dispatchers.IO) {
         val kept = shoppingDao.getActiveItemsOnce().filter { !it.isDirty }
-        if (kept.isEmpty()) return
+        if (kept.isEmpty()) return@withContext
         db.withTransaction {
             shoppingDao.upsertAll(kept.map { it.copy(isDirty = true) })
         }
@@ -50,9 +52,9 @@ class ShoppingRepository(
 
     fun observeItems(): Flow<List<ShoppingItemEntity>> = shoppingDao.observeActiveItems()
 
-    suspend fun addItem(rawText: String): ShoppingItemEntity? {
+    suspend fun addItem(rawText: String): ShoppingItemEntity? = withContext(Dispatchers.IO) {
         val text = rawText.trim()
-        if (text.isEmpty()) return null
+        if (text.isEmpty()) return@withContext null
 
         val now = System.currentTimeMillis()
         val signedIn = preferences.isSignedInOnce()
@@ -80,10 +82,10 @@ class ShoppingRepository(
         if (signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
-        return entity
+        entity
     }
 
-    suspend fun toggleChecked(id: String) {
+    suspend fun toggleChecked(id: String) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -101,9 +103,9 @@ class ShoppingRepository(
         if (didMutate && signedIn) syncScheduler.enqueueImmediateSync(delayMs = 400L)
     }
 
-    suspend fun updateText(id: String, rawText: String) {
+    suspend fun updateText(id: String, rawText: String) = withContext(Dispatchers.IO) {
         val text = rawText.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty()) return@withContext
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -122,7 +124,7 @@ class ShoppingRepository(
         if (didMutate && signedIn) syncScheduler.enqueueImmediateSync(delayMs = 400L)
     }
 
-    suspend fun moveItemBetween(id: String, beforeSortOrder: String?, afterSortOrder: String?) {
+    suspend fun moveItemBetween(id: String, beforeSortOrder: String?, afterSortOrder: String?) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -141,30 +143,30 @@ class ShoppingRepository(
         if (didMutate && signedIn) syncScheduler.enqueueImmediateSync(delayMs = 400L)
     }
 
-    suspend fun deleteItem(id: String): ShoppingItemEntity? {
-        val existing = shoppingDao.getById(id) ?: return null
+    suspend fun deleteItem(id: String): ShoppingItemEntity? = withContext(Dispatchers.IO) {
+        val existing = shoppingDao.getById(id) ?: return@withContext null
         deleteItems(listOf(existing))
-        return existing
+        existing
     }
 
-    suspend fun clearChecked(): List<ShoppingItemEntity> {
+    suspend fun clearChecked(): List<ShoppingItemEntity> = withContext(Dispatchers.IO) {
         val checked = shoppingDao.getActiveItemsOnce().filter { it.isChecked }
         if (checked.isNotEmpty()) {
             deleteItems(checked)
         }
-        return checked
+        checked
     }
 
-    suspend fun clearAll(): List<ShoppingItemEntity> {
+    suspend fun clearAll(): List<ShoppingItemEntity> = withContext(Dispatchers.IO) {
         val all = shoppingDao.getActiveItemsOnce()
         if (all.isNotEmpty()) {
             deleteItems(all)
         }
-        return all
+        all
     }
 
-    suspend fun restoreItems(items: List<ShoppingItemEntity>) {
-        if (items.isEmpty()) return
+    suspend fun restoreItems(items: List<ShoppingItemEntity>) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
         val signedIn = preferences.isSignedInOnce()
         db.withTransaction {

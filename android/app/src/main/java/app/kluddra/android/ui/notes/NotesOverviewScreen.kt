@@ -85,6 +85,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -117,7 +118,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kluddra.android.R
-import app.kluddra.android.data.local.NoteEntity
+import app.kluddra.android.data.local.NoteListItem
 import app.kluddra.android.data.prefs.NotesLayoutMode
 import app.kluddra.android.data.prefs.NotesSortOrder
 import app.kluddra.android.sync.SyncStateKind
@@ -146,8 +147,8 @@ fun NotesOverviewScreen(
     onSortOrderChange: (NotesSortOrder) -> Unit,
     onNoteClick: (String) -> Unit,
     onCreateNote: () -> Unit,
-    onTogglePin: (NoteEntity) -> Unit,
-    onToggleLock: (NoteEntity) -> Unit,
+    onTogglePin: (NoteListItem) -> Unit,
+    onToggleLock: (NoteListItem) -> Unit,
     onTrashNote: (String) -> Unit,
     onUndoTrash: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -170,8 +171,16 @@ fun NotesOverviewScreen(
         }
     }
 
-    var actionSheetNote by remember { mutableStateOf<NoteEntity?>(null) }
+    var actionSheetNote by remember { mutableStateOf<NoteCardUiModel?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
+    val sortOptions = remember {
+        listOf(
+            NotesSortOrder.UPDATED_DESC to R.string.sort_updated_desc,
+            NotesSortOrder.CREATED_DESC to R.string.sort_created_desc,
+            NotesSortOrder.CREATED_ASC to R.string.sort_created_asc,
+            NotesSortOrder.TITLE_ASC to R.string.sort_title_asc
+        )
+    }
     val is24Hour = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
     val todayTimeTemplate = stringResource(R.string.date_today_time)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
@@ -311,12 +320,6 @@ fun NotesOverviewScreen(
                                         expanded = showSortMenu,
                                         onDismissRequest = { showSortMenu = false }
                                     ) {
-                                        val sortOptions = listOf(
-                                            NotesSortOrder.UPDATED_DESC to R.string.sort_updated_desc,
-                                            NotesSortOrder.CREATED_DESC to R.string.sort_created_desc,
-                                            NotesSortOrder.CREATED_ASC to R.string.sort_created_asc,
-                                            NotesSortOrder.TITLE_ASC to R.string.sort_title_asc
-                                        )
                                         sortOptions.forEach { (order, labelRes) ->
                                             val selected = state.sortOrder == order
                                             DropdownMenuItem(
@@ -435,7 +438,7 @@ fun NotesOverviewScreen(
                             contentType = "pinned_container"
                         ) {
                             PinnedNotesContainer(
-                                notes = state.pinnedNotes,
+                                state = state,
                                 columns = effectiveColumns,
                                 selectedNoteId = selectedNoteId,
                                 showCreatedDate = showCreatedDate,
@@ -443,9 +446,9 @@ fun NotesOverviewScreen(
                                 yesterdayLabel = yesterdayLabel,
                                 is24Hour = is24Hour,
                                 onNoteClick = onNoteClick,
-                                onNoteLongClick = { note ->
+                                onNoteLongClick = { card ->
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    actionSheetNote = note
+                                    actionSheetNote = card
                                 }
                             )
                         }
@@ -466,9 +469,10 @@ fun NotesOverviewScreen(
                         }
                         items(
                             items = state.otherNotes,
-                            key = { it.id },
+                            key = { it.note.id },
                             contentType = { "note_card" }
-                        ) { note ->
+                        ) { card ->
+                            val note = card.note
                             val ts = if (showCreatedDate) note.createdAt else note.updatedAt
                             val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
                                 NoteDateFormatter.formatTimestamp(
@@ -479,14 +483,14 @@ fun NotesOverviewScreen(
                                 )
                             }
                             NoteCard(
-                                note = note,
+                                item = card,
                                 isSelected = note.id == selectedNoteId,
                                 isCompactGrid = effectiveColumns > 1,
                                 dateLabel = dateLabel,
                                 onClick = { onNoteClick(note.id) },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    actionSheetNote = note
+                                    actionSheetNote = card
                                 },
                                 modifier = Modifier.animateItem()
                             )
@@ -497,7 +501,8 @@ fun NotesOverviewScreen(
         }
     }
 
-    actionSheetNote?.let { note ->
+    actionSheetNote?.let { card ->
+        val note = card.note
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { actionSheetNote = null },
@@ -512,7 +517,7 @@ fun NotesOverviewScreen(
             ) {
                 Text(
                     text = note.title.ifBlank {
-                        NoteFormatting.autoGenerateTitle(note.body).ifBlank { stringResource(R.string.untitled_note) }
+                        card.autoTitle.ifBlank { stringResource(R.string.untitled_note) }
                     },
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
@@ -735,7 +740,7 @@ private fun ActiveSearchBar(
 
 @Composable
 private fun PinnedNotesContainer(
-    notes: List<NoteEntity>,
+    state: NotesOverviewUiState,
     columns: Int,
     selectedNoteId: String?,
     showCreatedDate: Boolean,
@@ -743,9 +748,10 @@ private fun PinnedNotesContainer(
     yesterdayLabel: String,
     is24Hour: Boolean,
     onNoteClick: (String) -> Unit,
-    onNoteLongClick: (NoteEntity) -> Unit,
+    onNoteLongClick: (NoteCardUiModel) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val notes = state.pinnedNotes
     val darkTheme = LocalKluddraDarkTheme.current
     val elev = LocalKluddraElevation.current
     val trayShape = RoundedCornerShape(30.dp)
@@ -799,8 +805,14 @@ private fun PinnedNotesContainer(
             }
 
             if (columns > 1 && notes.size > 1) {
-                val leftNotes = notes.filterIndexed { index, _ -> index % 2 == 0 }
-                val rightNotes = notes.filterIndexed { index, _ -> index % 2 == 1 }
+                val (leftNotes, rightNotes) = remember(notes) {
+                    val left = ArrayList<NoteCardUiModel>((notes.size + 1) / 2)
+                    val right = ArrayList<NoteCardUiModel>(notes.size / 2)
+                    notes.forEachIndexed { index, card ->
+                        if (index % 2 == 0) left.add(card) else right.add(card)
+                    }
+                    left to right
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -810,38 +822,44 @@ private fun PinnedNotesContainer(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        leftNotes.forEach { note ->
-                            val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
-                                NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                        leftNotes.forEach { card ->
+                            val note = card.note
+                            key(note.id) {
+                                val ts = if (showCreatedDate) note.createdAt else note.updatedAt
+                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
+                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                                }
+                                NoteCard(
+                                    item = card,
+                                    isSelected = note.id == selectedNoteId,
+                                    isCompactGrid = true,
+                                    dateLabel = dateLabel,
+                                    onClick = { onNoteClick(note.id) },
+                                    onLongClick = { onNoteLongClick(card) }
+                                )
                             }
-                            NoteCard(
-                                note = note,
-                                isSelected = note.id == selectedNoteId,
-                                isCompactGrid = true,
-                                dateLabel = dateLabel,
-                                onClick = { onNoteClick(note.id) },
-                                onLongClick = { onNoteLongClick(note) }
-                            )
                         }
                     }
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        rightNotes.forEach { note ->
-                            val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
-                                NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                        rightNotes.forEach { card ->
+                            val note = card.note
+                            key(note.id) {
+                                val ts = if (showCreatedDate) note.createdAt else note.updatedAt
+                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
+                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                                }
+                                NoteCard(
+                                    item = card,
+                                    isSelected = note.id == selectedNoteId,
+                                    isCompactGrid = true,
+                                    dateLabel = dateLabel,
+                                    onClick = { onNoteClick(note.id) },
+                                    onLongClick = { onNoteLongClick(card) }
+                                )
                             }
-                            NoteCard(
-                                note = note,
-                                isSelected = note.id == selectedNoteId,
-                                isCompactGrid = true,
-                                dateLabel = dateLabel,
-                                onClick = { onNoteClick(note.id) },
-                                onLongClick = { onNoteLongClick(note) }
-                            )
                         }
                     }
                 }
@@ -850,19 +868,22 @@ private fun PinnedNotesContainer(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    notes.forEach { note ->
-                        val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                        val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
-                            NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                    notes.forEach { card ->
+                        val note = card.note
+                        key(note.id) {
+                            val ts = if (showCreatedDate) note.createdAt else note.updatedAt
+                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
+                                NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                            }
+                            NoteCard(
+                                item = card,
+                                isSelected = note.id == selectedNoteId,
+                                isCompactGrid = columns > 1,
+                                dateLabel = dateLabel,
+                                onClick = { onNoteClick(note.id) },
+                                onLongClick = { onNoteLongClick(card) }
+                            )
                         }
-                        NoteCard(
-                            note = note,
-                            isSelected = note.id == selectedNoteId,
-                            isCompactGrid = columns > 1,
-                            dateLabel = dateLabel,
-                            onClick = { onNoteClick(note.id) },
-                            onLongClick = { onNoteLongClick(note) }
-                        )
                     }
                 }
             }

@@ -10,8 +10,8 @@ import app.kluddra.android.sync.SyncEngine
 import app.kluddra.android.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AuthRepository(
     private val api: KluddraApiClient,
@@ -20,9 +20,9 @@ class AuthRepository(
     private val syncEngine: SyncEngine,
     private val syncScheduler: SyncScheduler,
     private val noteRepository: NoteRepository,
-    private val shoppingRepository: ShoppingRepository
+    private val shoppingRepository: ShoppingRepository,
+    private val applicationScope: CoroutineScope
 ) {
-    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     suspend fun startLocalOnly() {
         syncScheduler.cancelAll()
         syncEngine.resetStatus()
@@ -81,7 +81,7 @@ class AuthRepository(
 
     suspend fun revokeOtherSessions(): Int = api.revokeOtherSessions()
 
-    suspend fun signOut(keepLocalCopy: Boolean = false) {
+    suspend fun signOut(keepLocalCopy: Boolean = false) = withContext(Dispatchers.IO) {
         val previousCreds = preferences.getCredentials()
         syncScheduler.cancelAll()
         syncEngine.resetStatus()
@@ -105,7 +105,7 @@ class AuthRepository(
         // Revoke the old server session asynchronously (best-effort) so offline or unreachable
         // servers never block local sign-out or leave the user staring at Settings.
         if (previousCreds != null) {
-            backgroundScope.launch {
+            applicationScope.launch {
                 api.logout(previousCreds)
             }
         }

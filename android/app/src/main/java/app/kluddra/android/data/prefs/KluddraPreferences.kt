@@ -1,15 +1,18 @@
 package app.kluddra.android.data.prefs
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.kluddraDataStore: DataStore<Preferences> by preferencesDataStore(name = "kluddra_prefs")
 
@@ -28,6 +31,7 @@ enum class NotesSortOrder {
     TITLE_ASC
 }
 
+@Immutable
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
@@ -97,16 +101,16 @@ class KluddraPreferences(
         }
     }
 
-    suspend fun getCredentials(): AuthCredentials? {
+    suspend fun getCredentials(): AuthCredentials? = withContext(Dispatchers.IO) {
         val prefs = dataStore.data.first()
         val serverUrl = prefs[KEY_SERVER_URL].orEmpty()
         val encAccess = prefs[KEY_ENC_ACCESS_TOKEN].orEmpty()
         val encRefresh = prefs[KEY_ENC_REFRESH_TOKEN].orEmpty()
-        if (serverUrl.isBlank() || encRefresh.isBlank()) return null
+        if (serverUrl.isBlank() || encRefresh.isBlank()) return@withContext null
 
-        val refresh = crypto.decrypt(encRefresh) ?: return null
+        val refresh = crypto.decrypt(encRefresh) ?: return@withContext null
         val access = crypto.decrypt(encAccess).orEmpty()
-        return AuthCredentials(
+        AuthCredentials(
             serverUrl = serverUrl,
             allowLocalHttp = prefs[KEY_ALLOW_LOCAL_HTTP] ?: false,
             username = prefs[KEY_USERNAME].orEmpty(),
@@ -123,7 +127,7 @@ class KluddraPreferences(
         sessionId: String,
         accessToken: String,
         refreshToken: String
-    ) {
+    ) = withContext(Dispatchers.IO) {
         val encAccess = crypto.encrypt(accessToken)
         val encRefresh = crypto.encrypt(refreshToken)
         dataStore.edit { prefs ->
@@ -137,7 +141,7 @@ class KluddraPreferences(
         }
     }
 
-    suspend fun updateTokens(accessToken: String, refreshToken: String, sessionId: String) {
+    suspend fun updateTokens(accessToken: String, refreshToken: String, sessionId: String) = withContext(Dispatchers.IO) {
         val encAccess = crypto.encrypt(accessToken)
         val encRefresh = crypto.encrypt(refreshToken)
         dataStore.edit { prefs ->

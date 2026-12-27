@@ -14,6 +14,7 @@ import app.kluddra.android.data.remote.NoteDto
 import app.kluddra.android.data.remote.ShoppingItemDto
 import app.kluddra.android.data.remote.SyncMutationDto
 import app.kluddra.android.data.remote.SyncPushRequestDto
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 enum class SyncStateKind {
@@ -59,69 +61,73 @@ class SyncEngine(
      * Live sync state enriched with persisted lastSyncAt and server version compatibility
      * from Room (immediately available on app startup, even while offline).
      */
-    val observedStatus: Flow<SyncStatus> = combine(_status, db.syncDao().observeMetadata()) { live, meta ->
-        val resolvedVersion = live.serverVersion ?: meta?.serverVersion
-        val check = ServerVersionPolicy.evaluate(resolvedVersion, meta?.serverApiVersion)
-        live.copy(
-            lastSyncAt = live.lastSyncAt ?: meta?.lastSyncAt,
-            serverVersion = check.serverVersion,
-            isServerOutdated = check.isOutdated,
-            minRecommendedServerVersion = check.minRecommendedVersion
-        )
-    }.distinctUntilChanged()
+    val observedStatus: Flow<SyncStatus> by lazy {
+        combine(_status, db.syncDao().observeMetadata()) { live, meta ->
+            val resolvedVersion = live.serverVersion ?: meta?.serverVersion
+            val check = ServerVersionPolicy.evaluate(resolvedVersion, meta?.serverApiVersion)
+            live.copy(
+                lastSyncAt = live.lastSyncAt ?: meta?.lastSyncAt,
+                serverVersion = check.serverVersion,
+                isServerOutdated = check.isOutdated,
+                minRecommendedServerVersion = check.minRecommendedVersion
+            )
+        }.distinctUntilChanged()
+    }
 
     /**
      * Executes an atomic Push (outbox) followed by paginated Pull (delta by server_seq).
      * Safe to call concurrently or interrupt at any point; all mutations are idempotent.
      */
-    suspend fun syncNow(): Boolean = syncMutex.withLock {
-        // Local-only mode: no server configured, stay completely quiet and offline.
-        if (preferences.getCredentials() == null) {
-            _status.value = SyncStatus(SyncStateKind.IDLE)
-            return true
-        }
+    suspend fun syncNow(): Boolean = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            // Local-only mode: no server configured, stay completely quiet and offline.
+            if (preferences.getCredentials() == null) {
+                _status.value = SyncStatus(SyncStateKind.IDLE)
+                return@withLock true
+            }
 
-        val syncDao = db.syncDao()
-        val prevMeta = syncDao.getMetadata()
-        _status.value = SyncStatus(SyncStateKind.SYNCING, lastSyncAt = prevMeta?.lastSyncAt)
+            val syncDao = db.syncDao()
+            val prevMeta = syncDao.getMetadata()
+            _status.value = SyncStatus(SyncStateKind.SYNCING, lastSyncAt = prevMeta?.lastSyncAt)
 
-        return try {
-            pushPendingMutations()
-            pullDeltaChanges()
+            try {
+                pushPendingMutations()
+                pullDeltaChanges()
 
-            val now = System.currentTimeMillis()
-            val updatedMeta = (syncDao.getMetadata() ?: SyncMetadataEntity()).copy(lastSyncAt = now)
-            syncDao.saveMetadata(updatedMeta)
-            _status.value = SyncStatus(SyncStateKind.IDLE, lastSyncAt = now)
-            true
-        } catch (e: AuthExpiredException) {
-            _status.value = SyncStatus(
-                kind = SyncStateKind.AUTH_EXPIRED,
-                lastSyncAt = prevMeta?.lastSyncAt,
-                message = e.message
-            )
-            false
-        } catch (e: IOException) {
-            _status.value = SyncStatus(
-                kind = SyncStateKind.OFFLINE,
-                lastSyncAt = prevMeta?.lastSyncAt,
-                message = e.message
-            )
-            false
-        } catch (e: ApiException) {
-            _status.value = SyncStatus(
-                kind = if (e.statusCode == 401) SyncStateKind.AUTH_EXPIRED else SyncStateKind.ERROR,
-                lastSyncAt = prevMeta?.lastSyncAt,
-                message = e.message
-            )
-            false
-        } catch (e: Exception) {
-            _status.value = SyncStatus(
-                kind = SyncStateKind.OFFLINE,
-                lastSyncAt = prevMeta?.lastSyncAt,
-                message = e.message
-            )
-            false
+                val now = System.currentTimeMillis()
+                val updatedMeta = (syncDao.getMetadata() ?: SyncMetadataEntity()).copy(lastSyncAt = now)
+                syncDao.saveMetadata(updatedMeta)
+                _status.value = SyncStatus(SyncStateKind.IDLE, lastSyncAt = now)
+                true
+            } catch (e: AuthExpiredException) {
+                _status.value = SyncStatus(
+                    kind = SyncStateKind.AUTH_EXPIRED,
+                    lastSyncAt = prevMeta?.lastSyncAt,
+                    message = e.message
+                )
+                false
+            } catch (e: IOException) {
+                _status.value = SyncStatus(
+                    kind = SyncStateKind.OFFLINE,
+                    lastSyncAt = prevMeta?.lastSyncAt,
+                    message = e.message
+                )
+                false
+            } catch (e: ApiException) {
+                _status.value = SyncStatus(
+                    kind = if (e.statusCode == 401) SyncStateKind.AUTH_EXPIRED else SyncStateKind.ERROR,
+                    lastSyncAt = prevMeta?.lastSyncAt,
+                    message = e.message
+                )
+                false
+            } catch (e: Exception) {
+                _status.value = SyncStatus(
+                    kind = SyncStateKind.OFFLINE,
+                    lastSyncAt = prevMeta?.lastSyncAt,
+                    message = e.message
+                )
+                false
+            }
         }
     }
 
@@ -157,26 +163,37 @@ class SyncEngine(
                 if (handledIds.isNotEmpty()) {
                     syncDao.deleteMutations(handledIds)
                 }
+                val pendingNoteIds = syncDao.getPendingEntityIds("note").toSet()
+                val pendingShoppingIds = syncDao.getPendingEntityIds("shopping_item").toSet()
+                val notesToUpsert = ArrayList<NoteEntity>(response.results.size)
+                val shoppingToUpsert = ArrayList<ShoppingItemEntity>()
+
                 for (res in response.results) {
                     res.note?.let { serverNote ->
-                        // Advance baseVersion on any newer edits queued while this push was in flight
-                        // so sequential typing on the same device NEVER triggers false conflict copies.
-                        syncDao.advanceBaseVersion("note", serverNote.id, serverNote.version)
-                        if (syncDao.countPendingForEntity("note", serverNote.id) == 0) {
-                            noteDao.upsert(serverNote.toEntity())
-                        } else {
+                        if (serverNote.id in pendingNoteIds) {
+                            // Advance baseVersion on any newer edits queued while this push was in flight
+                            // so sequential typing on the same device NEVER triggers false conflict copies.
+                            syncDao.advanceBaseVersion("note", serverNote.id, serverNote.version)
                             noteDao.updateSyncMetadataOnly(serverNote.id, serverNote.version, serverNote.serverSeq)
-                        }
-                    }
-                    res.conflictCopy?.let { noteDao.upsert(it.toEntity()) }
-                    res.shoppingItem?.let { serverItem ->
-                        syncDao.advanceBaseVersion("shopping_item", serverItem.id, serverItem.version)
-                        if (syncDao.countPendingForEntity("shopping_item", serverItem.id) == 0) {
-                            shoppingDao.upsert(serverItem.toEntity())
                         } else {
-                            shoppingDao.updateSyncMetadataOnly(serverItem.id, serverItem.version, serverItem.serverSeq)
+                            notesToUpsert.add(serverNote.toEntity())
                         }
                     }
+                    res.conflictCopy?.let { notesToUpsert.add(it.toEntity()) }
+                    res.shoppingItem?.let { serverItem ->
+                        if (serverItem.id in pendingShoppingIds) {
+                            syncDao.advanceBaseVersion("shopping_item", serverItem.id, serverItem.version)
+                            shoppingDao.updateSyncMetadataOnly(serverItem.id, serverItem.version, serverItem.serverSeq)
+                        } else {
+                            shoppingToUpsert.add(serverItem.toEntity())
+                        }
+                    }
+                }
+                if (notesToUpsert.isNotEmpty()) {
+                    noteDao.upsertAll(notesToUpsert)
+                }
+                if (shoppingToUpsert.isNotEmpty()) {
+                    shoppingDao.upsertAll(shoppingToUpsert)
                 }
             }
         }

@@ -13,6 +13,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class SyncWorker(
@@ -28,7 +30,7 @@ class SyncWorker(
 }
 
 class KluddraWorkerFactory(
-    private val syncEngine: SyncEngine
+    private val syncEngineProvider: () -> SyncEngine
 ) : WorkerFactory() {
     override fun createWorker(
         appContext: Context,
@@ -36,7 +38,7 @@ class KluddraWorkerFactory(
         workerParameters: WorkerParameters
     ): ListenableWorker? {
         return when (workerClassName) {
-            SyncWorker::class.java.name -> SyncWorker(appContext, workerParameters, syncEngine)
+            SyncWorker::class.java.name -> SyncWorker(appContext, workerParameters, syncEngineProvider())
             else -> null
         }
     }
@@ -48,7 +50,7 @@ class SyncScheduler(
     private val workManager: WorkManager
         get() = WorkManager.getInstance(context)
 
-    fun enqueueImmediateSync(delayMs: Long = 0L) {
+    suspend fun enqueueImmediateSync(delayMs: Long = 0L) = withContext(Dispatchers.IO) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -70,7 +72,7 @@ class SyncScheduler(
         )
     }
 
-    fun ensurePeriodicSyncScheduled() {
+    suspend fun ensurePeriodicSyncScheduled() = withContext(Dispatchers.IO) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)
@@ -88,7 +90,7 @@ class SyncScheduler(
         )
     }
 
-    fun cancelAll() {
+    suspend fun cancelAll() = withContext(Dispatchers.IO) {
         workManager.cancelUniqueWork(UNIQUE_IMMEDIATE_SYNC)
         workManager.cancelUniqueWork(UNIQUE_PERIODIC_SYNC)
     }

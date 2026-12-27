@@ -1,10 +1,10 @@
 package app.kluddra.android.ui.notes
 
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Compact, locale-aware date formatter for NoteCard footers and the NoteEditor metadata bar.
@@ -14,6 +14,13 @@ import java.util.Locale
  * - Earlier year: "24 Nov 2025"
  */
 object NoteDateFormatter {
+
+    private val formatterCache = ConcurrentHashMap<Pair<String, Locale>, DateTimeFormatter>()
+
+    private fun cachedFormatter(pattern: String, locale: Locale): DateTimeFormatter =
+        formatterCache.getOrPut(pattern to locale) {
+            DateTimeFormatter.ofPattern(pattern, locale)
+        }
 
     fun formatTimestamp(
         epochMillis: Long,
@@ -32,15 +39,15 @@ object NoteDateFormatter {
         return when {
             noteDate == today -> {
                 val timePattern = if (is24Hour) "HH:mm" else "h:mm a"
-                val timeStr = dt.format(DateTimeFormatter.ofPattern(timePattern, locale))
+                val timeStr = dt.format(cachedFormatter(timePattern, locale))
                 String.format(locale, todayWithTimeTemplate, timeStr)
             }
             noteDate == today.minusDays(1) -> yesterdayLabel
             noteDate.year == today.year -> {
-                dt.format(DateTimeFormatter.ofPattern("d MMM", locale))
+                dt.format(cachedFormatter("d MMM", locale))
             }
             else -> {
-                dt.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+                dt.format(cachedFormatter("d MMM yyyy", locale))
             }
         }
     }

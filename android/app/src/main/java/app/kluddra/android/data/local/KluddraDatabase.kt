@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PendingMutationEntity::class,
         SyncMetadataEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class KluddraDatabase : RoomDatabase() {
@@ -39,13 +39,21 @@ abstract class KluddraDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notes_purged_at_trashed_at` ON `notes` (`purged_at`, `trashed_at`)"
+                )
+            }
+        }
+
         fun create(context: Context): KluddraDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 KluddraDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

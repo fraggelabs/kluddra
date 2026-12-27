@@ -592,10 +592,12 @@ class BoldMarkdownVisualTransformation : VisualTransformation {
             return TransformedText(text, OffsetMapping.Identity)
         }
 
-        // Map original index -> transformed index and vice versa
+        // Map original index -> transformed index and vice versa using primitive IntArrays
+        // (avoids per-character boxed Integer allocations on long notes).
         val origToTrans = IntArray(raw.length + 1)
-        val transToOrig = mutableListOf<Int>()
-        val builder = AnnotatedString.Builder()
+        val transToOrig = IntArray(raw.length + 1)
+        var transToOrigCount = 0
+        val builder = AnnotatedString.Builder(raw.length)
 
         var rawPos = 0
         var transPos = 0
@@ -609,7 +611,7 @@ class BoldMarkdownVisualTransformation : VisualTransformation {
             // Copy plain prefix
             while (rawPos < openStart) {
                 origToTrans[rawPos] = transPos
-                transToOrig.add(rawPos)
+                transToOrig[transToOrigCount++] = rawPos
                 builder.append(raw[rawPos])
                 rawPos++
                 transPos++
@@ -623,7 +625,7 @@ class BoldMarkdownVisualTransformation : VisualTransformation {
             val boldStartTrans = transPos
             while (rawPos < innerEnd) {
                 origToTrans[rawPos] = transPos
-                transToOrig.add(rawPos)
+                transToOrig[transToOrigCount++] = rawPos
                 builder.append(raw[rawPos])
                 rawPos++
                 transPos++
@@ -638,20 +640,21 @@ class BoldMarkdownVisualTransformation : VisualTransformation {
 
         while (rawPos < raw.length) {
             origToTrans[rawPos] = transPos
-            transToOrig.add(rawPos)
+            transToOrig[transToOrigCount++] = rawPos
             builder.append(raw[rawPos])
             rawPos++
             transPos++
         }
         origToTrans[raw.length] = transPos
-        transToOrig.add(raw.length)
+        transToOrig[transToOrigCount++] = raw.length
+        val maxTransIndex = transToOrigCount - 1
 
         val mapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int =
                 origToTrans[offset.coerceIn(0, raw.length)]
 
             override fun transformedToOriginal(offset: Int): Int =
-                transToOrig[offset.coerceIn(0, transToOrig.lastIndex)]
+                transToOrig[offset.coerceIn(0, maxTransIndex)]
         }
 
         return TransformedText(builder.toAnnotatedString(), mapping)

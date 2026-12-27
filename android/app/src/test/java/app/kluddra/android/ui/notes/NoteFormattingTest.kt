@@ -1,5 +1,6 @@
 package app.kluddra.android.ui.notes
 
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import app.kluddra.android.ui.theme.NoteColor
@@ -171,5 +172,29 @@ class NoteFormattingTest {
         val long = NoteFormatting.parsePreview("1. One\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six", maxBlocks = 5)
         assertEquals(5, long.blocks.size)
         assertTrue(long.hasMoreBlocks)
+    }
+
+    @Test
+    fun `BoldMarkdownVisualTransformation maps offsets accurately on large bold-rich text`() {
+        val vt = BoldMarkdownVisualTransformation()
+        val sample = "Hej **världen** och **Kluddra**!"
+        val transformed = vt.filter(AnnotatedString(sample))
+        assertEquals("Hej världen och Kluddra!", transformed.text.text)
+        assertEquals(0, transformed.offsetMapping.originalToTransformed(0))
+        assertEquals(4, transformed.offsetMapping.originalToTransformed(4)) // opening **
+        assertEquals(4, transformed.offsetMapping.originalToTransformed(6)) // 'v'
+        assertEquals(6, transformed.offsetMapping.transformedToOriginal(4))
+        assertEquals(sample.length, transformed.offsetMapping.transformedToOriginal(transformed.text.length))
+
+        // Stress test ~40 KB note to ensure primitive IntArray offset mapping stays exact & fast
+        val big = buildString {
+            repeat(800) { i ->
+                append("Rad $i med **viktig fetstil** och vanlig text.\n")
+            }
+        }
+        val bigOut = vt.filter(AnnotatedString(big))
+        assertEquals(big.replace("**", ""), bigOut.text.text)
+        assertEquals(big.length, bigOut.offsetMapping.transformedToOriginal(bigOut.text.length))
+        assertEquals(bigOut.text.length, bigOut.offsetMapping.originalToTransformed(big.length))
     }
 }

@@ -84,12 +84,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -286,16 +288,6 @@ fun NoteEditorScreen(
         }
     }
 
-    val focusedBlock = state.blocks.getOrNull(state.focusedBlockIndex)
-    val focusedFieldVal = focusedBlock?.let { fieldValues[it.uid] }
-    val isBoldButtonActive = if (focusedFieldVal != null && !focusedFieldVal.selection.collapsed) {
-        NoteFormatting.isSelectionFullyBold(focusedFieldVal.text, focusedFieldVal.selection)
-    } else {
-        isBoldTypingMode || (
-            focusedFieldVal != null &&
-                NoteFormatting.isCursorInBold(focusedFieldVal.text, focusedFieldVal.selection.start)
-            )
-    }
     val autoTitlePreview = remember(state.hasManualTitle, state.title, state.blocks) {
         if (!state.hasManualTitle && state.title.isBlank()) {
             NoteFormatting.autoGenerateTitleFromBlocks(state.blocks)
@@ -303,6 +295,7 @@ fun NoteEditorScreen(
             ""
         }
     }
+    val colorRows = remember { NoteColor.entries.chunked(5) }
 
     Box(
         modifier = modifier
@@ -820,7 +813,7 @@ fun NoteEditorScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                NoteColor.entries.chunked(5).forEach { rowColors ->
+                                colorRows.forEach { rowColors ->
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -865,142 +858,183 @@ fun NoteEditorScreen(
             }
 
             // Docked bottom bar (physically BELOW the scroll area, never overlaps text!):
-            // - While editing with keyboard open: compact formatting strip (Bold, Checklist, Numbered, Hide Keyboard)
-            // - While read-only: clean docked Unlock button
-            // - While reading an unlocked note (keyboard hidden): completely hidden -> 100% unobstructed reading!
-            AnimatedVisibility(
-                visible = state.isReadOnly || (imeVisible && !collapseTopBarOnScroll),
-                enter = fadeIn(tween(130)) + expandVertically(animationSpec = tween(150)),
-                exit = fadeOut(tween(100)) + shrinkVertically(animationSpec = tween(120))
+            // Isolated in its own composable so reading fieldValues[focusedUid] for the Bold toggle
+            // never triggers recomposition of the entire NoteEditorScreen on every keystroke/cursor move.
+            EditorDockedBottomBar(
+                isReadOnly = state.isReadOnly,
+                imeVisible = imeVisible,
+                collapseTopBarOnScroll = collapseTopBarOnScroll,
+                darkTheme = darkTheme,
+                focusedBlock = state.blocks.getOrNull(state.focusedBlockIndex),
+                fieldValues = fieldValues,
+                isBoldTypingMode = isBoldTypingMode,
+                onToggleReadOnly = onToggleReadOnly,
+                onApplyBold = ::applyBoldToFocusedBlock,
+                onToggleListType = onToggleListType,
+                onHideKeyboard = {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                }
+            )
+        }
+    }
+    }
+}
+
+@Composable
+private fun EditorDockedBottomBar(
+    isReadOnly: Boolean,
+    imeVisible: Boolean,
+    collapseTopBarOnScroll: Boolean,
+    darkTheme: Boolean,
+    focusedBlock: NoteBlock?,
+    fieldValues: SnapshotStateMap<String, TextFieldValue>,
+    isBoldTypingMode: Boolean,
+    onToggleReadOnly: () -> Unit,
+    onApplyBold: () -> Unit,
+    onToggleListType: (NoteBlockType, Int) -> Unit,
+    onHideKeyboard: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val isBoldButtonActive by remember(focusedBlock?.uid, isBoldTypingMode) {
+        derivedStateOf {
+            val focusedFieldVal = focusedBlock?.let { fieldValues[it.uid] }
+            if (focusedFieldVal != null && !focusedFieldVal.selection.collapsed) {
+                NoteFormatting.isSelectionFullyBold(focusedFieldVal.text, focusedFieldVal.selection)
+            } else {
+                isBoldTypingMode || (
+                    focusedFieldVal != null &&
+                        NoteFormatting.isCursorInBold(focusedFieldVal.text, focusedFieldVal.selection.start)
+                    )
+            }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = isReadOnly || (imeVisible && !collapseTopBarOnScroll),
+        enter = fadeIn(tween(130)) + expandVertically(animationSpec = tween(150)),
+        exit = fadeOut(tween(100)) + shrinkVertically(animationSpec = tween(120))
+    ) {
+        Surface(
+            color = if (darkTheme) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (!imeVisible) Modifier.navigationBarsPadding() else Modifier)
             ) {
-                Surface(
-                    color = if (darkTheme) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLowest
-                    },
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
+                if (isReadOnly) {
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (!imeVisible) Modifier.navigationBarsPadding() else Modifier)
+                            .padding(vertical = 8.dp)
                     ) {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        )
-                        if (state.isReadOnly) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onToggleReadOnly()
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.LockOpen,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.size(8.dp))
-                                    Text(stringResource(R.string.action_unlock))
-                                }
+                        FilledTonalButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleReadOnly()
                             }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.LockOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(stringResource(R.string.action_unlock))
+                        }
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            IconToggleButton(
+                                checked = isBoldButtonActive,
+                                onCheckedChange = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onApplyBold()
+                                }
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    IconToggleButton(
-                                        checked = isBoldButtonActive,
-                                        onCheckedChange = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            applyBoldToFocusedBlock()
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.FormatBold,
-                                            contentDescription = stringResource(R.string.format_bold),
-                                            tint = if (isBoldButtonActive) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
+                                Icon(
+                                    imageVector = Icons.Outlined.FormatBold,
+                                    contentDescription = stringResource(R.string.format_bold),
+                                    tint = if (isBoldButtonActive) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
                                     }
-
-                                    IconToggleButton(
-                                        checked = focusedBlock?.type == NoteBlockType.CHECKBOX,
-                                        onCheckedChange = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val cursor = focusedFieldVal?.selection?.start ?: -1
-                                            onToggleListType(NoteBlockType.CHECKBOX, cursor)
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CheckBox,
-                                            contentDescription = stringResource(R.string.format_checklist),
-                                            tint = if (focusedBlock?.type == NoteBlockType.CHECKBOX) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                    }
-
-                                    IconToggleButton(
-                                        checked = focusedBlock?.type == NoteBlockType.NUMBERED,
-                                        onCheckedChange = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            val cursor = focusedFieldVal?.selection?.start ?: -1
-                                            onToggleListType(NoteBlockType.NUMBERED, cursor)
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.FormatListNumbered,
-                                            contentDescription = stringResource(R.string.format_numbered_list),
-                                            tint = if (focusedBlock?.type == NoteBlockType.NUMBERED) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                    }
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        focusManager.clearFocus(force = true)
-                                        keyboardController?.hide()
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.KeyboardHide,
-                                        contentDescription = "Hide keyboard",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                )
                             }
+
+                            IconToggleButton(
+                                checked = focusedBlock?.type == NoteBlockType.CHECKBOX,
+                                onCheckedChange = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val cursor = focusedBlock?.let { fieldValues[it.uid]?.selection?.start } ?: -1
+                                    onToggleListType(NoteBlockType.CHECKBOX, cursor)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CheckBox,
+                                    contentDescription = stringResource(R.string.format_checklist),
+                                    tint = if (focusedBlock?.type == NoteBlockType.CHECKBOX) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+
+                            IconToggleButton(
+                                checked = focusedBlock?.type == NoteBlockType.NUMBERED,
+                                onCheckedChange = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val cursor = focusedBlock?.let { fieldValues[it.uid]?.selection?.start } ?: -1
+                                    onToggleListType(NoteBlockType.NUMBERED, cursor)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FormatListNumbered,
+                                    contentDescription = stringResource(R.string.format_numbered_list),
+                                    tint = if (focusedBlock?.type == NoteBlockType.NUMBERED) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = onHideKeyboard) {
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardHide,
+                                contentDescription = "Hide keyboard",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
         }
-    }
     }
 }
 

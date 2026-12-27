@@ -7,7 +7,10 @@ import androidx.lifecycle.viewModelScope
 import app.kluddra.android.data.repo.NoteRepository
 import app.kluddra.android.data.util.UuidV7
 import app.kluddra.android.ui.theme.NoteColor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,12 +43,13 @@ data class NoteEditorUiState(
         get() = if (hasManualTitle && title.isNotBlank()) {
             title.trim()
         } else {
-            NoteFormatting.autoGenerateTitle(serializedBody)
+            NoteFormatting.autoGenerateTitleFromBlocks(blocks)
         }
 }
 
 class NoteEditorViewModel(
-    private val noteRepository: NoteRepository
+    private val noteRepository: NoteRepository,
+    private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NoteEditorUiState())
@@ -510,7 +514,9 @@ class NoteEditorViewModel(
         val body = state.serializedBody
         val finalTitle = state.effectiveTitleForSave
         val targetGen = localEditGeneration
-        viewModelScope.launch {
+        // Use applicationScope instead of viewModelScope so onCleared() never cancels an
+        // in-flight final save when the user navigates away or the Activity is destroyed.
+        applicationScope.launch {
             noteRepository.saveNote(
                 id = state.noteId,
                 title = finalTitle,
@@ -572,11 +578,14 @@ class NoteEditorViewModel(
     }
 
     companion object {
-        fun factory(noteRepository: NoteRepository): ViewModelProvider.Factory =
+        fun factory(
+            noteRepository: NoteRepository,
+            applicationScope: CoroutineScope
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    NoteEditorViewModel(noteRepository) as T
+                    NoteEditorViewModel(noteRepository, applicationScope) as T
             }
     }
 }

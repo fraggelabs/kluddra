@@ -1,15 +1,18 @@
 package app.kluddra.android.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+@Immutable
 @Entity(
     tableName = "notes",
     indices = [
-        Index(value = ["trashed_at", "purged_at", "is_pinned", "updated_at"])
+        Index(value = ["trashed_at", "purged_at", "is_pinned", "updated_at"]),
+        Index(value = ["purged_at", "trashed_at"])
     ]
 )
 data class NoteEntity(
@@ -46,6 +49,7 @@ data class NoteFtsEntity(
     val body: String
 )
 
+@Immutable
 @Entity(
     tableName = "shopping_items",
     indices = [

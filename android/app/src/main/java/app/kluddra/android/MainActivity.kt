@@ -10,13 +10,16 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.kluddra.android.data.prefs.ThemeMode
-import app.kluddra.android.data.prefs.UserSettings
 import app.kluddra.android.ui.nav.KluddraAppShell
 import app.kluddra.android.ui.nav.SharedIncomingNote
 import app.kluddra.android.ui.theme.KluddraTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -32,10 +35,16 @@ class MainActivity : AppCompatActivity() {
         val container = (application as KluddraApp).container
 
         setContent {
-            val settings by container.preferences.settingsFlow.collectAsStateWithLifecycle(
-                initialValue = UserSettings()
+            val themeConfigFlow = remember(container) {
+                container.preferences.settingsFlow
+                    .map { it.themeMode to it.useDynamicColor }
+                    .distinctUntilChanged()
+            }
+            val themeConfig by themeConfigFlow.collectAsStateWithLifecycle(
+                initialValue = ThemeMode.SYSTEM to false
             )
-            val isDark = when (settings.themeMode) {
+            val (themeMode, useDynamicColor) = themeConfig
+            val isDark = when (themeMode) {
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -66,8 +75,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             KluddraTheme(
-                themeMode = settings.themeMode,
-                useDynamicColor = settings.useDynamicColor
+                themeMode = themeMode,
+                useDynamicColor = useDynamicColor
             ) {
                 KluddraAppShell(
                     container = container,
@@ -81,7 +90,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val container = (application as KluddraApp).container
-        lifecycleScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             if (container.preferences.getCredentials() != null) {
                 container.syncScheduler.ensurePeriodicSyncScheduled()
                 container.syncEngine.syncNow()

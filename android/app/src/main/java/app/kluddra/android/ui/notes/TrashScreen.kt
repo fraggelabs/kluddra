@@ -47,7 +47,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kluddra.android.R
-import app.kluddra.android.data.local.NoteEntity
 import app.kluddra.android.ui.components.KluddraEmptyState
 import app.kluddra.android.ui.components.kluddraCardShadow
 import app.kluddra.android.ui.components.kluddraRaisedBorder
@@ -56,13 +55,14 @@ import app.kluddra.android.ui.theme.LocalKluddraDarkTheme
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrashScreen(
-    trashedNotes: List<NoteEntity>,
+    state: TrashUiState,
     onRestore: (String) -> Unit,
     onDeleteForever: (String) -> Unit,
     onEmptyTrash: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val trashedNotes = state.notes
     val darkTheme = LocalKluddraDarkTheme.current
     var confirmEmpty by remember { mutableStateOf(false) }
 
@@ -153,9 +153,9 @@ fun TrashScreen(
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                             }
-                            if (note.body.isNotBlank()) {
+                            if (note.bodyPreview.isNotBlank()) {
                                 Text(
-                                    text = note.body,
+                                    text = note.bodyPreview,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 3,

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import app.kluddra.android.data.local.NoteEntity
+import app.kluddra.android.data.local.NoteListItem
 import app.kluddra.android.data.prefs.KluddraPreferences
 import app.kluddra.android.data.prefs.NotesLayoutMode
 import app.kluddra.android.data.prefs.NotesSortOrder
@@ -27,10 +27,22 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
+data class NoteCardUiModel(
+    val note: NoteListItem,
+    val preview: NotePreviewResult,
+    val autoTitle: String
+)
+
+@Immutable
+data class TrashUiState(
+    val notes: List<NoteListItem> = emptyList()
+)
+
+@Immutable
 data class NotesOverviewUiState(
     val query: String = "",
-    val pinnedNotes: List<NoteEntity> = emptyList(),
-    val otherNotes: List<NoteEntity> = emptyList(),
+    val pinnedNotes: List<NoteCardUiModel> = emptyList(),
+    val otherNotes: List<NoteCardUiModel> = emptyList(),
     val layoutMode: NotesLayoutMode = NotesLayoutMode.GRID,
     val sortOrder: NotesSortOrder = NotesSortOrder.UPDATED_DESC,
     val syncStatus: SyncStatus = SyncStatus(),
@@ -80,8 +92,9 @@ class NotesViewModel(
         .map { it.notesLayoutMode }
         .distinctUntilChanged()
 
-    // Partition & sort pinned vs other notes off the main thread and debounce non-empty FTS queries
-    // so rapid typing and background sync ticks never stall UI frames or re-allocate note lists.
+    // Partition, sort, AND pre-parse card previews off the main thread (Dispatchers.Default)
+    // and debounce non-empty FTS queries so rapid typing, scrolling at 120 Hz, and background
+    // sync ticks never stall UI frames or run Markdown regexes during composition.
     private val partitionedNotes = combine(
         searchQuery
             .debounce { q -> if (q.isBlank()) 0L else 120L }
@@ -94,6 +107,24 @@ class NotesViewModel(
         sortOrderFlow,
         activeEditingNoteId
     ) { notes, sortOrder, editingId ->
+        val cards = notes.map { note ->
+            val rawPreview = NoteFormatting.parsePreview(note.bodyPreview, MAX_CARD_PREVIEW_BLOCKS)
+            val preview = if (note.hasMoreBody && !rawPreview.hasMoreBlocks) {
+                rawPreview.copy(hasMoreBlocks = true)
+            } else {
+                rawPreview
+            }
+            val autoTitle = if (note.title.isBlank()) {
+                NoteFormatting.autoGenerateTitle(note.bodyPreview)
+            } else {
+                ""
+            }
+            NoteCardUiModel(
+                note = note,
+                preview = preview,
+                autoTitle = autoTitle
+            )
+        }
         val anchor = when {
             editingId == null -> {
                 currentSortAnchor = null
@@ -101,19 +132,19 @@ class NotesViewModel(
             }
             currentSortAnchor?.noteId == editingId -> currentSortAnchor
             else -> {
-                val target = notes.firstOrNull { it.id == editingId }
-                val fresh = target?.let { n ->
+                val target = cards.firstOrNull { it.note.id == editingId }
+                val fresh = target?.let { card ->
                     SortAnchor(
-                        noteId = n.id,
-                        updatedAt = n.updatedAt,
-                        sortTitle = n.title.ifBlank { NoteFormatting.autoGenerateTitle(n.body) }.lowercase()
+                        noteId = card.note.id,
+                        updatedAt = card.note.updatedAt,
+                        sortTitle = card.note.title.ifBlank { card.autoTitle }.lowercase()
                     )
                 }
                 currentSortAnchor = fresh
                 fresh
             }
         }
-        val (pinned, others) = notes.partition { it.isPinned }
+        val (pinned, others) = cards.partition { it.note.isPinned }
         sortNotes(pinned, sortOrder, anchor) to sortNotes(others, sortOrder, anchor)
     }.flowOn(Dispatchers.Default)
 
@@ -128,7 +159,7 @@ class NotesViewModel(
     ) { values ->
         val q = values[0] as String
         @Suppress("UNCHECKED_CAST")
-        val partitioned = values[1] as Pair<List<NoteEntity>, List<NoteEntity>>
+        val partitioned = values[1] as Pair<List<NoteCardUiModel>, List<NoteCardUiModel>>
         val pinned = partitioned.first
         val others = partitioned.second
         val layout = values[2] as NotesLayoutMode
@@ -154,22 +185,22 @@ class NotesViewModel(
     )
 
     private fun sortNotes(
-        notes: List<NoteEntity>,
+        notes: List<NoteCardUiModel>,
         order: NotesSortOrder,
         anchor: SortAnchor?
-    ): List<NoteEntity> {
+    ): List<NoteCardUiModel> {
         if (notes.size <= 1) return notes
         return when (order) {
-            NotesSortOrder.UPDATED_DESC -> notes.sortedByDescending { note ->
-                if (anchor != null && note.id == anchor.noteId) anchor.updatedAt else note.updatedAt
+            NotesSortOrder.UPDATED_DESC -> notes.sortedByDescending { card ->
+                if (anchor != null && card.note.id == anchor.noteId) anchor.updatedAt else card.note.updatedAt
             }
-            NotesSortOrder.CREATED_DESC -> notes.sortedByDescending { it.createdAt }
-            NotesSortOrder.CREATED_ASC -> notes.sortedBy { it.createdAt }
-            NotesSortOrder.TITLE_ASC -> notes.sortedBy { note ->
-                if (anchor != null && note.id == anchor.noteId) {
+            NotesSortOrder.CREATED_DESC -> notes.sortedByDescending { it.note.createdAt }
+            NotesSortOrder.CREATED_ASC -> notes.sortedBy { it.note.createdAt }
+            NotesSortOrder.TITLE_ASC -> notes.sortedBy { card ->
+                if (anchor != null && card.note.id == anchor.noteId) {
                     anchor.sortTitle
                 } else {
-                    note.title.ifBlank { NoteFormatting.autoGenerateTitle(note.body) }.lowercase()
+                    card.note.title.ifBlank { card.autoTitle }.lowercase()
                 }
             }
         }
@@ -181,8 +212,9 @@ class NotesViewModel(
         }
     }
 
-    val trashedNotes: StateFlow<List<NoteEntity>> = noteRepository.observeTrashedNotes()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val trashedNotes: StateFlow<TrashUiState> = noteRepository.observeTrashedNotes()
+        .map { TrashUiState(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TrashUiState())
 
     fun onQueryChange(newQuery: String) {
         searchQuery.value = newQuery
@@ -199,13 +231,13 @@ class NotesViewModel(
         }
     }
 
-    fun togglePin(note: NoteEntity) {
+    fun togglePin(note: NoteListItem) {
         viewModelScope.launch {
             noteRepository.setPinned(note.id, !note.isPinned)
         }
     }
 
-    fun toggleReadOnly(note: NoteEntity) {
+    fun toggleReadOnly(note: NoteListItem) {
         viewModelScope.launch {
             noteRepository.setReadOnly(note.id, !note.isReadOnly)
         }
@@ -231,7 +263,7 @@ class NotesViewModel(
 
     fun emptyTrash() {
         viewModelScope.launch {
-            noteRepository.emptyTrash(trashedNotes.value)
+            noteRepository.emptyTrash(trashedNotes.value.notes)
         }
     }
 
@@ -247,6 +279,8 @@ class NotesViewModel(
     }
 
     companion object {
+        private const val MAX_CARD_PREVIEW_BLOCKS = 12
+
         fun factory(
             noteRepository: NoteRepository,
             preferences: KluddraPreferences,

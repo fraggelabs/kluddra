@@ -3,6 +3,7 @@ package app.kluddra.android.data.repo
 import androidx.room.withTransaction
 import app.kluddra.android.data.local.KluddraDatabase
 import app.kluddra.android.data.local.NoteEntity
+import app.kluddra.android.data.local.NoteListItem
 import app.kluddra.android.data.local.PendingMutationEntity
 import app.kluddra.android.data.prefs.KluddraPreferences
 import app.kluddra.android.data.remote.ColorPayloadDto
@@ -11,7 +12,9 @@ import app.kluddra.android.data.remote.NoteUpsertPayloadDto
 import app.kluddra.android.data.util.UuidV7
 import app.kluddra.android.sync.SyncScheduler
 import app.kluddra.android.ui.theme.NoteColor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 class NoteRepository(
@@ -27,9 +30,9 @@ class NoteRepository(
      * Enqueues all locally created or modified notes into the sync outbox when a user upgrades
      * from Local-only mode to a self-hosted Kluddra server.
      */
-    suspend fun enqueueAllLocalForSync() {
+    suspend fun enqueueAllLocalForSync() = withContext(Dispatchers.IO) {
         val localNotes = noteDao.getAllNonPurgedNotes().filter { it.isDirty || it.version == 0L }
-        if (localNotes.isEmpty()) return
+        if (localNotes.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
         db.withTransaction {
             for (note in localNotes) {
@@ -77,17 +80,17 @@ class NoteRepository(
      * Marks all kept local notes dirty when signing out to Local-only mode so they will cleanly
      * sync if the user connects to a server later.
      */
-    suspend fun markAllLocalDirty() {
+    suspend fun markAllLocalDirty() = withContext(Dispatchers.IO) {
         val kept = noteDao.getAllNonPurgedNotes().filter { !it.isDirty }
-        if (kept.isEmpty()) return
+        if (kept.isEmpty()) return@withContext
         db.withTransaction {
             noteDao.upsertAll(kept.map { it.copy(isDirty = true) })
         }
     }
 
-    fun observeActiveNotes(): Flow<List<NoteEntity>> = noteDao.observeActiveNotes()
+    fun observeActiveNotes(): Flow<List<NoteListItem>> = noteDao.observeActiveNotes()
 
-    fun searchActiveNotes(rawQuery: String): Flow<List<NoteEntity>> {
+    fun searchActiveNotes(rawQuery: String): Flow<List<NoteListItem>> {
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return noteDao.observeActiveNotes()
         val ftsTokens = trimmed
@@ -99,7 +102,7 @@ class NoteRepository(
         return noteDao.searchActiveNotesFts(ftsQuery)
     }
 
-    fun observeTrashedNotes(): Flow<List<NoteEntity>> = noteDao.observeTrashedNotes()
+    fun observeTrashedNotes(): Flow<List<NoteListItem>> = noteDao.observeTrashedNotes()
 
     fun observeTrashedCount(): Flow<Int> = noteDao.observeTrashedCount()
 
@@ -107,7 +110,7 @@ class NoteRepository(
 
     suspend fun getNote(id: String): NoteEntity? = noteDao.getNoteById(id)
 
-    suspend fun pickSmartNewNoteColor(): String {
+    suspend fun pickSmartNewNoteColor(): String = withContext(Dispatchers.IO) {
         val slots = noteDao.getRecentActiveColorSlots(limit = 8)
         // New notes land at the top of the unpinned section, so prioritize unpinned neighbors
         // and only fall back to pinned notes if the user has no unpinned notes yet.
@@ -125,7 +128,7 @@ class NoteRepository(
             lastAutoColorKey = lastAuto
         )
         preferences.setLastAutoNoteColor(picked.key)
-        return picked.key
+        picked.key
     }
 
     /**
@@ -140,7 +143,7 @@ class NoteRepository(
         body: String,
         color: String = "",
         isPinned: Boolean = false
-    ): NoteEntity? {
+    ): NoteEntity? = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         val result: NoteEntity? = db.withTransaction {
@@ -215,10 +218,10 @@ class NoteRepository(
         if (didMutate && signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 1_200L)
         }
-        return result
+        result
     }
 
-    suspend fun setColor(id: String, color: String) {
+    suspend fun setColor(id: String, color: String) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -249,7 +252,7 @@ class NoteRepository(
         }
     }
 
-    suspend fun setPinned(id: String, pinned: Boolean) {
+    suspend fun setPinned(id: String, pinned: Boolean) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -280,7 +283,7 @@ class NoteRepository(
         }
     }
 
-    suspend fun setReadOnly(id: String, readOnly: Boolean) {
+    suspend fun setReadOnly(id: String, readOnly: Boolean) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -311,7 +314,7 @@ class NoteRepository(
         }
     }
 
-    suspend fun moveToTrash(id: String) {
+    suspend fun moveToTrash(id: String) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -339,7 +342,7 @@ class NoteRepository(
         }
     }
 
-    suspend fun restoreFromTrash(id: String) {
+    suspend fun restoreFromTrash(id: String) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -367,7 +370,7 @@ class NoteRepository(
         }
     }
 
-    suspend fun purgeNote(id: String) {
+    suspend fun purgeNote(id: String) = withContext(Dispatchers.IO) {
         val signedIn = preferences.isSignedInOnce()
         var didMutate = false
         db.withTransaction {
@@ -402,21 +405,13 @@ class NoteRepository(
         }
     }
 
-    suspend fun emptyTrash(trashedNotes: List<NoteEntity>) {
-        if (trashedNotes.isEmpty()) return
+    suspend fun emptyTrash(trashedNotes: List<NoteListItem>) = withContext(Dispatchers.IO) {
+        if (trashedNotes.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
         val signedIn = preferences.isSignedInOnce()
         db.withTransaction {
             for (note in trashedNotes) {
-                noteDao.upsert(
-                    note.copy(
-                        title = "",
-                        body = "",
-                        isPinned = false,
-                        purgedAt = now,
-                        isDirty = true
-                    )
-                )
+                noteDao.purgeInPlace(note.id, now)
                 if (signedIn) {
                     syncDao.enqueue(
                         PendingMutationEntity(

@@ -1,5 +1,6 @@
 package app.kluddra.android.ui.settings
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.OutputStream
 
+@Immutable
 data class SessionsUiState(
     val sessions: List<SessionInfoDto> = emptyList(),
     val isLoading: Boolean = false,
@@ -29,6 +31,7 @@ data class SessionsUiState(
     val hasError: Boolean = false
 )
 
+@Immutable
 data class SettingsUiState(
     val settings: UserSettings = UserSettings(),
     val syncStatus: SyncStatus = SyncStatus(),

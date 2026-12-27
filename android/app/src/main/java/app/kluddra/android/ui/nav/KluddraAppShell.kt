@@ -158,7 +158,7 @@ fun KluddraAppShell(
         )
     )
     val editorVm: NoteEditorViewModel = viewModel(
-        factory = NoteEditorViewModel.factory(container.noteRepository)
+        factory = NoteEditorViewModel.factory(container.noteRepository, container.applicationScope)
     )
     val shoppingVm: ShoppingViewModel = viewModel(
         factory = ShoppingViewModel.factory(
@@ -272,9 +272,9 @@ fun KluddraAppShell(
 
         SecondaryOverlay.TRASH -> {
             BackHandler { overlay = SecondaryOverlay.SETTINGS }
-            val trashed by notesVm.trashedNotes.collectAsStateWithLifecycle()
+            val trashState by notesVm.trashedNotes.collectAsStateWithLifecycle()
             TrashScreen(
-                trashedNotes = trashed,
+                state = trashState,
                 onRestore = notesVm::restoreFromTrash,
                 onDeleteForever = notesVm::purgeNote,
                 onEmptyTrash = notesVm::emptyTrash,

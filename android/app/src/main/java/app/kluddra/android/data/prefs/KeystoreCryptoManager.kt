@@ -20,6 +20,9 @@ class KeystoreCryptoManager(
         KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     }
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
     fun encrypt(plaintext: String): String {
         if (plaintext.isEmpty()) return ""
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -46,20 +49,28 @@ class KeystoreCryptoManager(
     }
 
     private fun getOrCreateKey(): SecretKey {
-        val existing = keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry
-        if (existing != null) return existing.secretKey
-
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
-            keyAlias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        generator.init(spec)
-        return generator.generateKey()
+        cachedKey?.let { return it }
+        return synchronized(this) {
+            cachedKey?.let { return@synchronized it }
+            val existing = keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry
+            val resolved = if (existing != null) {
+                existing.secretKey
+            } else {
+                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                val spec = KeyGenParameterSpec.Builder(
+                    keyAlias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                generator.init(spec)
+                generator.generateKey()
+            }
+            cachedKey = resolved
+            resolved
+        }
     }
 
     private companion object {
