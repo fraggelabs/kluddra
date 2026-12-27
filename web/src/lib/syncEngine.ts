@@ -133,7 +133,10 @@ async function executeSync(): Promise<SyncRunOutcome> {
     let instanceId = meta.instance_id;
 
     while (hasMore) {
-      const ifNoneMatch = instanceId && sinceSeq > 0 ? `W/"${instanceId}:${sinceSeq}"` : undefined;
+      const ifNoneMatch =
+        instanceId && serverVersion && sinceSeq > 0
+          ? `W/"${instanceId}:${serverVersion}:${sinceSeq}"`
+          : undefined;
       const pullRes = await apiClient.syncPull(sinceSeq, 200, ifNoneMatch);
       if (pullRes.notModified) {
         break;

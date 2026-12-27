@@ -208,8 +208,12 @@ class SyncEngine(
         var sinceSeq = meta.lastPulledSeq
 
         while (true) {
-            val ifNoneMatch = if (sinceSeq > 0L && !meta.serverInstanceId.isNullOrBlank()) {
-                "W/\"${meta.serverInstanceId}:$sinceSeq\""
+            val ifNoneMatch = if (
+                sinceSeq > 0L &&
+                !meta.serverInstanceId.isNullOrBlank() &&
+                !meta.serverVersion.isNullOrBlank()
+            ) {
+                "W/\"${meta.serverInstanceId}:${meta.serverVersion}:$sinceSeq\""
             } else {
                 null
             }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kluddra-shell-v4';
+const CACHE_NAME = 'kluddra-shell-v5';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',

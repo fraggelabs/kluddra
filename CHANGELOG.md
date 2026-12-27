@@ -3,6 +3,18 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.9] — 2026-12-27
+
+### Android 120 Hz Smoothness & Rendering
+- **Eliminated double GPU `graphicsLayer` on every `NoteCard`:** Merged press scale and card elevation shadow into a single `Modifier.graphicsLayer` in `ExpressiveComponents.kt`, halving RenderNode count during scrolling.
+- **Explicit 120 Hz Adaptive Refresh Rate (ARR) voting:** Added `Modifier.preferredFrameRate(FrameRateCategory.High)` during active scrolling in `NotesOverviewScreen`, `ShoppingListScreen`, and `NoteEditorScreen` (returning to `Default` when idle), preventing Android 15/16 LTPO displays from falling back to 60 Hz during flings.
+- **Fixed `KluddraAddFab` morph outline caching & trimmed Baseline Profile:** Fixed `MorphPolygonShape` so the Cookie-to-Circle press morph animates smoothly while keeping a cached resting shape at idle, and trimmed 4,010 duplicate AndroidX rules from `baseline-prof.txt` (`4,944 → 934` focused Kluddra rules).
+
+### Server, Android & Web Sync
+- **Included `server_version` in sync `ETag`:** Updated `ETag` format to `W/"<instance_id>:<server_version>:<seq>"` across Server, Android, and Web so upgrading the server always invalidates the cached ETag and updates the displayed server version immediately on the first sync even without note edits.
+
+---
+
 ## [1.1.8] — 2026-12-27
 
 ### Android Performance & Stability

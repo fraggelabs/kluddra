@@ -1,0 +1,4 @@
+Nyheter i 1.1.9:
+• Återställde mjuk 120 Hz-scrollning på Android 15/16 LTPO-skärmar (slog ihop dubbla NoteCard-lager + explicit FrameRateCategory.High-röstning under scroll)
+• Fixade morph-animeringen på + -knappen och bantade Baseline Profile från dubblettregler
+• Synk-ETag inkluderar nu server_version så nya serverversioner visas direkt vid första synken

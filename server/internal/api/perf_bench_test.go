@@ -209,6 +209,25 @@ func TestSyncPullETag304AndLegacySinceSeqParam(t *testing.T) {
 		t.Fatalf("expected 304 with 0 bytes, got status=%d bytes=%d", resp304.StatusCode, len(body304))
 	}
 
+	// Upgrading server version must invalidate the old ETag even when sync_seq is unchanged!
+	prevVer := config.Version
+	config.Version = "v9.9.9-upgrade-test"
+	defer func() { config.Version = prevVer }()
+	reqUpgrade, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v1/sync?since=%d&limit=200", ts.URL, lastSeq), nil)
+	reqUpgrade.Header.Set("Authorization", "Bearer "+tokens.AccessToken)
+	reqUpgrade.Header.Set("If-None-Match", etag)
+	respUpgrade, err := rawClient.Do(reqUpgrade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upgradePull model.SyncPullResponse
+	_ = json.NewDecoder(respUpgrade.Body).Decode(&upgradePull)
+	_ = respUpgrade.Body.Close()
+	if respUpgrade.StatusCode != http.StatusOK || upgradePull.ServerVersion != "v9.9.9-upgrade-test" {
+		t.Fatalf("expected 200 with upgraded server_version, got status=%d ver=%q", respUpgrade.StatusCode, upgradePull.ServerVersion)
+	}
+	config.Version = prevVer
+
 	// After a new edit, the old ETag must return 200 OK with the new note.
 	if _, err := syncSvc.CreateNote(context.Background(), user.ID, "", "Ny", "Efter ETag", "mint", false, false); err != nil {
 		t.Fatal(err)

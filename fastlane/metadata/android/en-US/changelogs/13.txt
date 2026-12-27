@@ -1,0 +1,4 @@
+What's new in 1.1.9:
+• Restored silky 120 Hz scrolling on Android 15/16 LTPO displays (merged NoteCard graphicsLayer + explicit FrameRateCategory.High voting during scrolls)
+• Fixed KluddraAddFab morph animation and trimmed duplicate AndroidX rules from Baseline Profile
+• Sync ETag now includes server_version so server upgrades update the displayed server version immediately on first sync

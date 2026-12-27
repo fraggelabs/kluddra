@@ -21,7 +21,7 @@ COPY --from=web-builder /web/dist ./internal/webui/dist
 
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
-ARG VERSION=1.1.8
+ARG VERSION=1.1.9
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

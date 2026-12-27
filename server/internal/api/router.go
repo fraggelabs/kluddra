@@ -372,10 +372,11 @@ func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 
 	// Conditional ETag check for caught-up clients: avoids JSON serialization & body transfer (304 Not Modified).
+	// Includes config.Version so server upgrades always invalidate the ETag and refresh server_version immediately.
 	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" && sinceSeq > 0 {
 		currentSeq, err := s.syncSvc.CurrentSeq(r.Context(), claims.Sub)
 		if err == nil && sinceSeq == currentSeq {
-			etag := syncETag(s.store.InstanceID, currentSeq)
+			etag := syncETag(s.store.InstanceID, config.Version, currentSeq)
 			if etagMatches(inm, etag) {
 				w.Header().Set("ETag", etag)
 				w.WriteHeader(http.StatusNotModified)
@@ -390,13 +391,13 @@ func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !resp.HasMore {
-		w.Header().Set("ETag", syncETag(resp.InstanceID, resp.CurrentSeq))
+		w.Header().Set("ETag", syncETag(resp.InstanceID, resp.ServerVersion, resp.CurrentSeq))
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func syncETag(instanceID string, seq int64) string {
-	return fmt.Sprintf(`W/"%s:%d"`, instanceID, seq)
+func syncETag(instanceID, serverVersion string, seq int64) string {
+	return fmt.Sprintf(`W/"%s:%s:%d"`, instanceID, serverVersion, seq)
 }
 
 func etagMatches(ifNoneMatch, etag string) bool {

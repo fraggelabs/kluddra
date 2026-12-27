@@ -281,23 +281,23 @@ private fun fillMorphPath(
 
 private class MorphPolygonShape(
     private val morph: Morph,
-    private val progressProvider: () -> Float,
-    private val rotationProvider: () -> Float,
-    private val reusablePath: Path
+    private val progress: Float,
+    private val rotationDegrees: Float
 ) : Shape {
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
+        val path = Path()
         fillMorphPath(
             morph = morph,
-            progress = progressProvider(),
-            rotationDegrees = rotationProvider(),
+            progress = progress,
+            rotationDegrees = rotationDegrees,
             size = size,
-            outPath = reusablePath
+            outPath = path
         )
-        return Outline.Generic(reusablePath)
+        return Outline.Generic(path)
     }
 }
 
@@ -329,12 +329,12 @@ fun KluddraAddFab(
         animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f),
         label = "kluddra_fab_entry_scale"
     )
-    val entryRotationState = animateFloatAsState(
+    val entryRotation by animateFloatAsState(
         targetValue = if (entered) 0f else -20f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 320f),
         label = "kluddra_fab_entry_rot"
     )
-    val morphProgressState = animateFloatAsState(
+    val morphProgress by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f),
         label = "kluddra_fab_morph"
@@ -344,7 +344,7 @@ fun KluddraAddFab(
         animationSpec = spring(dampingRatio = 0.48f, stiffness = 560f),
         label = "kluddra_fab_press_scale"
     )
-    val petalRotationState = animateFloatAsState(
+    val petalRotation by animateFloatAsState(
         targetValue = if (pressed) 22f else 0f,
         animationSpec = spring(dampingRatio = 0.52f, stiffness = 380f),
         label = "kluddra_fab_petal_rot"
@@ -361,20 +361,30 @@ fun KluddraAddFab(
             end = MaterialShapes.Circle.normalized()
         )
     }
-    val surfacePath = remember { Path() }
-    val shadowPath = remember { Path() }
-    val fabShape = remember(cookieToCircleMorph) {
+    val restingShape = remember(cookieToCircleMorph) {
         MorphPolygonShape(
             morph = cookieToCircleMorph,
-            progressProvider = { morphProgressState.value },
-            rotationProvider = { entryRotationState.value + petalRotationState.value },
-            reusablePath = surfacePath
+            progress = 0f,
+            rotationDegrees = 0f
         )
+    }
+    val combinedRotation = entryRotation + petalRotation
+    val fabShape = if (morphProgress == 0f && combinedRotation == 0f) {
+        restingShape
+    } else {
+        remember(cookieToCircleMorph, morphProgress, combinedRotation) {
+            MorphPolygonShape(
+                morph = cookieToCircleMorph,
+                progress = morphProgress,
+                rotationDegrees = combinedRotation
+            )
+        }
     }
 
     val containerColor = MaterialTheme.colorScheme.primary
     val ambientPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val keyPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val shadowPath = remember { Path() }
     val fabBorder = remember(darkTheme) {
         BorderStroke(
             width = 1.25.dp,
@@ -405,8 +415,8 @@ fun KluddraAddFab(
             .drawBehind {
                 fillMorphPath(
                     morph = cookieToCircleMorph,
-                    progress = morphProgressState.value,
-                    rotationDegrees = entryRotationState.value + petalRotationState.value,
+                    progress = morphProgress,
+                    rotationDegrees = combinedRotation,
                     size = size,
                     outPath = shadowPath
                 )
@@ -981,6 +991,9 @@ fun NoteCard(
         }
     }
 
+    val elev = LocalKluddraElevation.current
+    val cardShadowElevation = if (darkTheme) 9.dp else 5.dp
+
     Surface(
         color = containerColor,
         contentColor = contentColor,
@@ -994,6 +1007,11 @@ fun NoteCard(
                 val scale = pressScaleState.value
                 scaleX = scale
                 scaleY = scale
+                shadowElevation = cardShadowElevation.toPx()
+                this.shape = shape
+                ambientShadowColor = elev.cardAmbientShadow
+                spotShadowColor = elev.cardSpotShadow
+                clip = false
             }
             .drawBehind {
                 val selectionAlpha = selectionAlphaState.value
@@ -1011,10 +1029,6 @@ fun NoteCard(
                     )
                 }
             }
-            .kluddraCardShadow(
-                elevation = if (darkTheme) 9.dp else 5.dp,
-                shape = shape
-            )
             .clip(shape)
             .semantics { contentDescription = cardDescription }
             .combinedClickable(
