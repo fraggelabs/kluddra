@@ -3,6 +3,14 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.12] — 2026-12-28
+
+### Web App & Password Manager Autofill
+- **Fixed Proton Pass & password-manager autofill on the Web username field (`AuthScreen`):** Removed React `autoFocus` from `#username` (which focused the input before browser extensions finished attaching focus listeners in the SPA), added `method="post"` on the login `<form>`, and moved the optional `#device-name` input outside `<form>` so password managers always see a clean 2-field `username` + `current-password` login form.
+- **Bumped Web PWA service worker cache (`sw.js`):** Updated shell cache to `kluddra-shell-v6` so existing web/PWA installs pick up the updated login form cleanly.
+
+---
+
 ## [1.1.11] — 2026-12-28
 
 ### Android 120 Hz Touch Responsiveness & Zero-Drop Scrolling

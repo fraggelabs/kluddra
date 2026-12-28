@@ -103,6 +103,12 @@ button {
   gap: 14px;
 }
 
+.auth-device-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 .field-group {
   display: flex;
   flex-direction: column;

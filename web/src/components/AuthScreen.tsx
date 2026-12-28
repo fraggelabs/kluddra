@@ -48,7 +48,7 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
           <p className="auth-subtitle">{isSetup ? t.setupSubtitle : t.loginSubtitle}</p>
         </div>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
+        <form className="auth-form" method="post" onSubmit={handleSubmit}>
           {isSetup && (
             <label className="field-group" htmlFor="setup-code">
               <span className="field-label">{t.setupCodeLabel}</span>
@@ -83,7 +83,6 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
               autoCorrect="off"
               spellCheck={false}
               required
-              autoFocus={!isSetup}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
@@ -103,11 +102,20 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
             />
           </label>
 
+          {error && <div className="auth-error" role="alert">{error}</div>}
+
+          <button className="primary-btn" type="submit" disabled={loading}>
+            {loading ? t.signingIn : isSetup ? t.createAccountButton : t.signInButton}
+          </button>
+        </form>
+
+        {/* Kept outside <form> so password managers (Proton Pass, 1Password, Bitwarden)
+            always classify the login form as a clean 2-field username + password form. */}
+        <div className="auth-device-section">
           <label className="field-group" htmlFor="device-name">
             <span className="field-label">{t.deviceNameLabel}</span>
             <input
               id="device-name"
-              name="device_name"
               className="text-input"
               type="text"
               autoComplete="off"
@@ -119,13 +127,7 @@ export function AuthScreen({ serverInfo, t, onAuthenticated }: AuthScreenProps) 
               onChange={(e) => setDeviceName(e.target.value)}
             />
           </label>
-
-          {error && <div className="auth-error" role="alert">{error}</div>}
-
-          <button className="primary-btn" type="submit" disabled={loading}>
-            {loading ? t.signingIn : isSetup ? t.createAccountButton : t.signInButton}
-          </button>
-        </form>
+        </div>
       </div>
     </div>
   );

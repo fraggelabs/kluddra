@@ -1,0 +1,3 @@
+What's new in 1.1.12:
+• Fixed Proton Pass & password manager autofill on the Web login username field (removed SPA autoFocus race and isolated Device Name outside the login form)
+• Version alignment with Kluddra Server & Web 1.1.12
