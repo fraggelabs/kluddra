@@ -485,7 +485,7 @@ fun KluddraAddFab(
 @Composable
 fun KluddraPullToRefreshBox(
     isRefreshing: Boolean,
-    isAtTop: Boolean,
+    isAtTopProvider: () -> Boolean,
     isScrollInProgressProvider: () -> Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -493,16 +493,15 @@ fun KluddraPullToRefreshBox(
     content: @Composable BoxScope.() -> Unit
 ) {
     val pullState = rememberPullToRefreshState()
-    var armedAtTop by remember { mutableStateOf(isAtTop) }
+    var armedAtTop by remember { mutableStateOf(isAtTopProvider()) }
 
-    LaunchedEffect(isAtTop) {
-        if (!isAtTop) {
-            armedAtTop = false
-        } else {
-            snapshotFlow(isScrollInProgressProvider).collect { scrolling ->
-                if (!scrolling) {
-                    armedAtTop = true
-                }
+    LaunchedEffect(enabled) {
+        if (!enabled) return@LaunchedEffect
+        snapshotFlow { isAtTopProvider() to isScrollInProgressProvider() }.collect { (atTop, scrolling) ->
+            if (!atTop) {
+                armedAtTop = false
+            } else if (!scrolling) {
+                armedAtTop = true
             }
         }
     }
@@ -511,7 +510,7 @@ fun KluddraPullToRefreshBox(
         modifier = modifier.pullToRefresh(
             isRefreshing = enabled && isRefreshing,
             state = pullState,
-            enabled = enabled && armedAtTop && isAtTop,
+            enabled = enabled && armedAtTop,
             threshold = 112.dp,
             onRefresh = onRefresh
         )
@@ -955,20 +954,7 @@ fun NoteCard(
     val contentColor = palette.onContainer(darkTheme)
     val secondaryColor = palette.secondaryText(darkTheme)
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 650f),
-        label = "note_card_press_scale"
-    )
-
     val shape = NoteCardShape
-    val selectionAlphaState = animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0f,
-        animationSpec = tween(160),
-        label = "note_card_selection_ring"
-    )
     val ringColor = MaterialTheme.colorScheme.primary
     val border = kluddraNoteCardBorder(palette)
 
@@ -980,13 +966,6 @@ fun NoteCard(
 
     val previewBlocks = preview.blocks
     val hasHeader = note.title.isNotBlank() || note.isPinned || note.isReadOnly
-    val previewFadeBrush = remember(containerColor) {
-        Brush.verticalGradient(
-            0.0f to containerColor.copy(alpha = 0f),
-            0.46f to containerColor.copy(alpha = 0.36f),
-            1.0f to containerColor.copy(alpha = 0.94f)
-        )
-    }
 
     val cardDescription = remember(note.title, item.autoTitle, note.isPinned, note.isReadOnly) {
         buildString {
@@ -999,6 +978,9 @@ fun NoteCard(
     val elev = LocalKluddraElevation.current
     val cardShadowElevation = if (darkTheme) 9.dp else 5.dp
 
+    // Zero per-card coroutines, Animatables, or BlockGraphicsLayerModifier lambdas during scroll:
+    // uses a single static SimpleGraphicsLayerModifier (shadow + clip = true) and only attaches
+    // the selection ring drawBehind when a card is actually selected in dual-pane tablet layout.
     Surface(
         color = containerColor,
         contentColor = contentColor,
@@ -1008,35 +990,35 @@ fun NoteCard(
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .drawBehind {
-                val selectionAlpha = selectionAlphaState.value
-                if (selectionAlpha > 0.001f) {
-                    val gapPx = 3.dp.toPx()
-                    val strokePx = 2.5.dp.toPx()
-                    val outset = gapPx + strokePx / 2f
-                    val cornerPx = NoteCardCornerRadius.toPx() + outset
-                    drawRoundRect(
-                        color = ringColor.copy(alpha = selectionAlpha),
-                        topLeft = Offset(-outset, -outset),
-                        size = Size(size.width + outset * 2f, size.height + outset * 2f),
-                        cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        style = Stroke(width = strokePx)
-                    )
+            .then(
+                if (isSelected) {
+                    Modifier.drawBehind {
+                        val gapPx = 3.dp.toPx()
+                        val strokePx = 2.5.dp.toPx()
+                        val outset = gapPx + strokePx / 2f
+                        val cornerPx = NoteCardCornerRadius.toPx() + outset
+                        drawRoundRect(
+                            color = ringColor,
+                            topLeft = Offset(-outset, -outset),
+                            size = Size(size.width + outset * 2f, size.height + outset * 2f),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                } else {
+                    Modifier
                 }
-            }
-            .graphicsLayer {
-                val scale = pressScaleState.value
-                scaleX = scale
-                scaleY = scale
-                shadowElevation = cardShadowElevation.toPx()
-                this.shape = shape
-                ambientShadowColor = elev.cardAmbientShadow
-                spotShadowColor = elev.cardSpotShadow
-                clip = true
-            }
+            )
+            .shadow(
+                elevation = cardShadowElevation,
+                shape = shape,
+                clip = true,
+                ambientColor = elev.cardAmbientShadow,
+                spotColor = elev.cardSpotShadow
+            )
             .semantics { contentDescription = cardDescription }
             .combinedClickable(
-                interactionSource = interactionSource,
+                interactionSource = null,
                 indication = ripple(),
                 role = Role.Button,
                 onClick = {
@@ -1059,7 +1041,7 @@ fun NoteCard(
                     hasHeader = hasHeader,
                     hasBody = previewBlocks.isNotEmpty(),
                     hasMoreBlocks = preview.hasMoreBlocks,
-                    fadeBrush = previewFadeBrush,
+                    fadeColor = containerColor,
                     header = {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1227,6 +1209,33 @@ fun NoteCard(
  * - Guarantees that every faded card sits at the exact max card height and every non-faded card
  *   is strictly shorter with 100% of its text visible.
  */
+private class FadeOverlayMeasureState {
+    var fadeHeightPx: Int = 0
+    private var cachedTopY: Float = -1f
+    private var cachedEndY: Float = -1f
+    private var cachedColor: Color = Color.Unspecified
+    private var cachedBrush: Brush? = null
+
+    fun brushFor(color: Color, topY: Float, endY: Float): Brush {
+        val existing = cachedBrush
+        if (existing != null && cachedColor == color && cachedTopY == topY && cachedEndY == endY) {
+            return existing
+        }
+        return Brush.verticalGradient(
+            0.0f to color.copy(alpha = 0f),
+            0.46f to color.copy(alpha = 0.36f),
+            1.0f to color.copy(alpha = 0.94f),
+            startY = topY,
+            endY = endY
+        ).also {
+            cachedColor = color
+            cachedTopY = topY
+            cachedEndY = endY
+            cachedBrush = it
+        }
+    }
+}
+
 @Composable
 private fun ClippedNoteCardContent(
     maxContentHeight: Dp,
@@ -1234,20 +1243,32 @@ private fun ClippedNoteCardContent(
     hasHeader: Boolean,
     hasBody: Boolean,
     hasMoreBlocks: Boolean,
-    fadeBrush: Brush,
+    fadeColor: Color,
     header: @Composable () -> Unit,
     body: @Composable () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val fadeState = remember { FadeOverlayMeasureState() }
     Layout(
         content = {
             Box { if (hasHeader) header() }
             Box { if (hasBody) body() }
-            Box(modifier = Modifier.background(fadeBrush))
         },
         modifier = modifier
             .fillMaxWidth()
             .clipToBounds()
+            .drawWithContent {
+                drawContent()
+                val fh = fadeState.fadeHeightPx
+                if (fh > 0) {
+                    val topY = (size.height - fh).coerceAtLeast(0f)
+                    drawRect(
+                        brush = fadeState.brushFor(fadeColor, topY, size.height),
+                        topLeft = Offset(0f, topY),
+                        size = Size(size.width, fh.toFloat())
+                    )
+                }
+            }
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val maxContentPx = maxContentHeight.roundToPx()
@@ -1268,10 +1289,7 @@ private fun ClippedNoteCardContent(
         val displayedBodyHeight = naturalBodyHeight.coerceAtMost(bodyBudgetPx)
         val isClipped = hasBody && (hasMoreBlocks || naturalBodyHeight > bodyBudgetPx)
 
-        val fadeHeightPx = if (isClipped) minOf(28.dp.roundToPx(), displayedBodyHeight) else 0
-        val fadePlaceable = measurables[2].measure(
-            Constraints.fixed(width, fadeHeightPx)
-        )
+        fadeState.fadeHeightPx = if (isClipped) minOf(28.dp.roundToPx(), displayedBodyHeight) else 0
 
         val totalHeight = headerHeight + gapPx + displayedBodyHeight
         layout(width, totalHeight) {
@@ -1280,9 +1298,6 @@ private fun ClippedNoteCardContent(
             }
             if (hasBody) {
                 bodyPlaceable.placeRelative(0, headerHeight + gapPx)
-            }
-            if (isClipped && fadeHeightPx > 0) {
-                fadePlaceable.placeRelative(0, totalHeight - fadeHeightPx)
             }
         }
     }

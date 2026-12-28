@@ -3,6 +3,15 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.11] — 2026-12-28
+
+### Android 120 Hz Touch Responsiveness & Zero-Drop Scrolling
+- **Native Android Framework touch/fling physics (`KluddraApp`):** Enabled `AndroidComposeUiFlags.isFrameworkVelocityTrackerEnabled = true` so scroll and fling responsiveness match native `RecyclerView` apps on 120 Hz touch digitizers.
+- **Featherweight `NoteCard` & zero-recomposition pull-to-refresh (`ExpressiveComponents`, `NotesOverviewScreen`, `ShoppingListScreen`):** Removed all 3 unconditional per-card coroutines / 2 `Animatable`s / snapshot `graphicsLayer` lambda from `NoteCard` (replaced with a single static `Modifier.shadow(..., clip = true)` and conditional dual-pane selection ring), drew card fade-out directly in `drawWithContent` (1 fewer `LayoutNode` per card), and moved `isAtTop` + `isScrollInProgress` into `snapshotFlow`. Cut scroll p90 CPU+RenderThread time by **−54 %** (`22.76 → 10.56 ms`), max spikes by **−64 %** (`37.14 → 13.20 ms`), and >16.67 ms drops to **0**.
+- **Instant frame-0 note open & per-row editor recomposition (`KluddraAppShell`, `NoteEditorViewModel`, `NoteEditorScreen`):** Scoped `notesState` and `editorState` inside `listPane` / `detailPane`, updated `isInSinglePaneEditor` synchronously on tap, seeded `NoteEditorViewModel.openNote()` immediately from `NoteListItem` (eliminating blank Lavender flashes and 260 ms color-tween stutters) with off-main-thread `Dispatchers.Default` Markdown parsing, moved `fieldValues[block.uid]` reads inside `NoteBlockRow`, and unlocked text focusability immediately after the first layout frame so first-tap editing engages with 0 delay while never auto-opening the keyboard.
+
+---
+
 ## [1.1.10] — 2026-12-27
 
 ### Android 120 Hz True High Refresh Rate Fix

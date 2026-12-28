@@ -145,7 +145,7 @@ fun NotesOverviewScreen(
     onQueryChange: (String) -> Unit,
     onToggleLayout: () -> Unit,
     onSortOrderChange: (NotesSortOrder) -> Unit,
-    onNoteClick: (String) -> Unit,
+    onNoteClick: (NoteListItem) -> Unit,
     onCreateNote: () -> Unit,
     onTogglePin: (NoteListItem) -> Unit,
     onToggleLock: (NoteListItem) -> Unit,
@@ -165,11 +165,6 @@ fun NotesOverviewScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val gridState = rememberLazyStaggeredGridState()
-    val isAtTop by remember {
-        derivedStateOf {
-            gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
-        }
-    }
 
     var actionSheetNote by remember { mutableStateOf<NoteCardUiModel?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -385,7 +380,9 @@ fun NotesOverviewScreen(
     ) { innerPadding ->
         KluddraPullToRefreshBox(
             isRefreshing = state.isRefreshing,
-            isAtTop = isAtTop,
+            isAtTopProvider = {
+                gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+            },
             isScrollInProgressProvider = { gridState.isScrollInProgress },
             onRefresh = onRefresh,
             enabled = isSyncEnabled,
@@ -487,7 +484,7 @@ fun NotesOverviewScreen(
                                 isSelected = note.id == selectedNoteId,
                                 isCompactGrid = effectiveColumns > 1,
                                 dateLabel = dateLabel,
-                                onClick = { onNoteClick(note.id) },
+                                onClick = { onNoteClick(note) },
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     actionSheetNote = card
@@ -747,7 +744,7 @@ private fun PinnedNotesContainer(
     todayTimeTemplate: String,
     yesterdayLabel: String,
     is24Hour: Boolean,
-    onNoteClick: (String) -> Unit,
+    onNoteClick: (NoteListItem) -> Unit,
     onNoteLongClick: (NoteCardUiModel) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -834,7 +831,7 @@ private fun PinnedNotesContainer(
                                     isSelected = note.id == selectedNoteId,
                                     isCompactGrid = true,
                                     dateLabel = dateLabel,
-                                    onClick = { onNoteClick(note.id) },
+                                    onClick = { onNoteClick(note) },
                                     onLongClick = { onNoteLongClick(card) }
                                 )
                             }
@@ -856,7 +853,7 @@ private fun PinnedNotesContainer(
                                     isSelected = note.id == selectedNoteId,
                                     isCompactGrid = true,
                                     dateLabel = dateLabel,
-                                    onClick = { onNoteClick(note.id) },
+                                    onClick = { onNoteClick(note) },
                                     onLongClick = { onNoteLongClick(card) }
                                 )
                             }
@@ -880,7 +877,7 @@ private fun PinnedNotesContainer(
                                 isSelected = note.id == selectedNoteId,
                                 isCompactGrid = columns > 1,
                                 dateLabel = dateLabel,
-                                onClick = { onNoteClick(note.id) },
+                                onClick = { onNoteClick(note) },
                                 onLongClick = { onNoteLongClick(card) }
                             )
                         }

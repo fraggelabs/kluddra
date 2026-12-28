@@ -92,6 +92,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -200,11 +201,15 @@ fun NoteEditorScreen(
             stringResource(R.string.editor_meta_created, formattedUpdated)
         else -> ""
     }
-    val editorBackground by animateColorAsState(
-        targetValue = noteColor.editorBackground(darkTheme, MaterialTheme.colorScheme.background),
-        animationSpec = tween(260),
-        label = "note_editor_background"
-    )
+    val targetEditorBg = noteColor.editorBackground(darkTheme, MaterialTheme.colorScheme.background)
+    val editorBackground = key(state.noteId) {
+        val animated by animateColorAsState(
+            targetValue = targetEditorBg,
+            animationSpec = tween(220),
+            label = "note_editor_background"
+        )
+        animated
+    }
     val boldVisualTransformation = remember { BoldMarkdownVisualTransformation() }
 
     var showColorPicker by remember(state.noteId) { mutableStateOf(false) }
@@ -226,12 +231,19 @@ fun NoteEditorScreen(
     val fieldValues = remember(state.noteId) { mutableStateMapOf<String, TextFieldValue>() }
 
     // Opening an existing note must NEVER automatically pop up the keyboard.
+    // Once the first layout frame settles without auto-focus, unlock focusability so the user's
+    // very first tap on any text engages immediately with 0 recomposition delay.
     LaunchedEffect(state.noteId, state.isLoaded) {
         if (!state.isNewNote && state.focusRequestCounter == 0) {
             allowTitleFocus = false
             allowBodyFocus = false
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
+            if (state.isLoaded) {
+                withFrameNanos { }
+                allowTitleFocus = true
+                allowBodyFocus = true
+            }
         }
     }
 
@@ -715,24 +727,13 @@ fun NoteEditorScreen(
                                 val req = remember(block.uid) {
                                     focusRequesters.getOrPut(block.uid) { FocusRequester() }
                                 }
-                                val storedVal = fieldValues[block.uid]
-                                val tfValue = if (storedVal != null && storedVal.text == block.text) {
-                                    storedVal
-                                } else {
-                                    val defaultCursor = state.pendingCursorOffset
-                                        ?.takeIf { idx == state.focusedBlockIndex }
-                                        ?.coerceIn(0, block.text.length)
-                                        ?: block.text.length
-                                    TextFieldValue(block.text, TextRange(defaultCursor)).also {
-                                        fieldValues[block.uid] = it
-                                    }
-                                }
                                 NoteBlockRow(
                                     block = block,
                                     needsStartBackspaceSentinel = idx > 0 || block.type != NoteBlockType.PARAGRAPH,
                                     numberedOrdinal = ordinal,
                                     showEmptyHint = idx == 0 && state.blocks.size == 1 && block.text.isEmpty(),
-                                    tfValue = tfValue,
+                                    fieldValues = fieldValues,
+                                    pendingCursorOffset = state.pendingCursorOffset?.takeIf { idx == state.focusedBlockIndex },
                                     allowBodyFocus = allowBodyFocus,
                                     focusRequester = req,
                                     boldVisualTransformation = boldVisualTransformation,
@@ -740,9 +741,9 @@ fun NoteEditorScreen(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onToggleBlockCheckbox(idx)
                                     },
-                                    onValueChange = { rawUpdated ->
+                                    onValueChange = { previousVal, rawUpdated ->
                                         val updated = NoteFormatting.applyBoldTypingDelta(
-                                            previous = tfValue,
+                                            previous = previousVal,
                                             updated = rawUpdated,
                                             boldTypingActive = isBoldTypingMode
                                         )
@@ -1046,16 +1047,30 @@ private fun NoteBlockRow(
     needsStartBackspaceSentinel: Boolean,
     numberedOrdinal: Int,
     showEmptyHint: Boolean,
-    tfValue: TextFieldValue,
+    fieldValues: SnapshotStateMap<String, TextFieldValue>,
+    pendingCursorOffset: Int?,
     allowBodyFocus: Boolean,
     focusRequester: FocusRequester,
     boldVisualTransformation: BoldMarkdownVisualTransformation,
     onToggleCheckbox: () -> Unit,
-    onValueChange: (TextFieldValue) -> Unit,
+    onValueChange: (previous: TextFieldValue, updated: TextFieldValue) -> Unit,
     onFocused: () -> Unit,
     onBackspaceAtStart: () -> Unit
 ) {
     val semantics = LocalKluddraSemantics.current
+    // Read fieldValues[block.uid] strictly inside NoteBlockRow so typing or tapping inside one
+    // block ONLY recomposes this single row instead of the entire NoteEditorScreen.
+    val storedVal = fieldValues[block.uid]
+    val tfValue = if (storedVal != null && storedVal.text == block.text) {
+        storedVal
+    } else {
+        val defaultCursor = pendingCursorOffset
+            ?.coerceIn(0, block.text.length)
+            ?: block.text.length
+        TextFieldValue(block.text, TextRange(defaultCursor)).also {
+            fieldValues[block.uid] = it
+        }
+    }
     // Zero-width sentinel inserted ONLY when cursor is collapsed at position 0 of a block that can
     // convert/merge upward on Backspace. This guarantees Android soft keyboards (Samsung Keyboard,
     // Gboard, SwiftKey) ALWAYS fire onValueChange when Backspace is pressed at start of line,
@@ -1134,15 +1149,15 @@ private fun NoteBlockRow(
                         val cleanText = raw.text.removePrefix(BACKSPACE_SENTINEL)
                         val start = (raw.selection.start - 1).coerceIn(0, cleanText.length)
                         val end = (raw.selection.end - 1).coerceIn(0, cleanText.length)
-                        onValueChange(TextFieldValue(cleanText, TextRange(start, end)))
+                        onValueChange(tfValue, TextFieldValue(cleanText, TextRange(start, end)))
                     } else {
                         val cleaned = raw.text.replace(BACKSPACE_SENTINEL, "")
                         if (cleaned.length != raw.text.length) {
                             val s = raw.selection.start.coerceIn(0, cleaned.length)
                             val e = raw.selection.end.coerceIn(0, cleaned.length)
-                            onValueChange(TextFieldValue(cleaned, TextRange(s, e)))
+                            onValueChange(tfValue, TextFieldValue(cleaned, TextRange(s, e)))
                         } else {
-                            onValueChange(raw)
+                            onValueChange(tfValue, raw)
                         }
                     }
                 },

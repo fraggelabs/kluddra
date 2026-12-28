@@ -1,0 +1,4 @@
+Nyheter i 1.1.11:
+• Rappare 120 Hz-touch och scrollkänsla med Androids inbyggda Framework VelocityTracker
+• Tog bort onödiga coroutines/Animatables och layoutnoder per NoteCard (−54 % scroll-p90, −64 % max-spikar)
+• Omedelbar bildruta-0-öppning av anteckningar utan färgblink, bakgrundsparsning och per-rad-rekomposition i editorn

@@ -212,11 +212,6 @@ fun ShoppingListScreen(
     }
 
     val lazyListState = rememberLazyListState()
-    val isAtTop by remember {
-        derivedStateOf {
-            lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
-        }
-    }
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromId = from.key as? String ?: return@rememberReorderableLazyListState
         val toId = to.key as? String ?: return@rememberReorderableLazyListState
@@ -422,7 +417,9 @@ fun ShoppingListScreen(
             ) {
                 KluddraPullToRefreshBox(
                     isRefreshing = state.isRefreshing,
-                    isAtTop = isAtTop,
+                    isAtTopProvider = {
+                        lazyListState.firstVisibleItemIndex == 0 && lazyListState.firstVisibleItemScrollOffset == 0
+                    },
                     isScrollInProgressProvider = { lazyListState.isScrollInProgress },
                     onRefresh = onRefresh,
                     enabled = isSyncEnabled,

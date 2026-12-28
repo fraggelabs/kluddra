@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.kluddra.android.data.local.NoteListItem
 import app.kluddra.android.data.repo.NoteRepository
 import app.kluddra.android.data.util.UuidV7
 import app.kluddra.android.ui.theme.NoteColor
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class NoteEditorUiState(
@@ -63,7 +65,12 @@ class NoteEditorViewModel(
 
     private fun newUid(): String = "blk_${nextBlockUid++}"
 
-    fun openNote(noteId: String?, initialTitle: String = "", initialBody: String = "") {
+    fun openNote(
+        noteId: String?,
+        initialTitle: String = "",
+        initialBody: String = "",
+        seedNote: NoteListItem? = null
+    ) {
         autoSaveJob?.cancel()
         observeJob?.cancel()
         localEditGeneration = 0L
@@ -103,15 +110,58 @@ class NoteEditorViewModel(
             return
         }
 
-        _uiState.value = NoteEditorUiState(noteId = noteId, isNewNote = false, isLoaded = false)
+        // Seed immediately from the already-loaded overview NoteListItem so frame 0 of the
+        // open-note transition already renders the exact background color, title, dates, and
+        // (for notes <= 1024 chars) the full content — eliminating blank flashes and mid-transition
+        // layout stalls.
+        val seededFromFullBody = seedNote != null && !seedNote.hasMoreBody
+        if (seedNote != null) {
+            val seedBlocks = NoteFormatting.parseEditorBlocks(seedNote.bodyPreview)
+            nextBlockUid = seedBlocks.size + 1
+            val seedDerived = NoteFormatting.autoGenerateTitle(seedNote.bodyPreview)
+            val seedManual = seedNote.title.isNotBlank() && seedNote.title != seedDerived
+            _uiState.value = NoteEditorUiState(
+                noteId = noteId,
+                isNewNote = false,
+                title = seedNote.title,
+                hasManualTitle = seedManual,
+                blocks = seedBlocks,
+                colorKey = NoteColor.resolveForNote(seedNote.color, seedNote.id).key,
+                isPinned = seedNote.isPinned,
+                isReadOnly = seedNote.isReadOnly,
+                isConflictCopy = seedNote.conflictOfNoteId != null,
+                createdAt = seedNote.createdAt,
+                updatedAt = seedNote.updatedAt,
+                isLoaded = seededFromFullBody
+            )
+        } else {
+            _uiState.value = NoteEditorUiState(noteId = noteId, isNewNote = false, isLoaded = false)
+        }
+
         observeJob = viewModelScope.launch {
             noteRepository.observeNote(noteId).collect { entity ->
                 if (entity == null) return@collect
-                _uiState.update { current ->
-                    if (!current.isLoaded) {
-                        val parsedBlocks = NoteFormatting.parseEditorBlocks(entity.body)
-                        nextBlockUid = parsedBlocks.size + 1
+                val snapshot = _uiState.value
+                val hasPendingLocalEdits = localEditGeneration > lastSavedGeneration
+                val needsInitialLoad = !snapshot.isLoaded
+                val shouldRefreshContent = !needsInitialLoad && (
+                    entity.isReadOnly && (entity.title != snapshot.title || entity.body != snapshot.serializedBody) ||
+                        (!entity.isDirty && !hasPendingLocalEdits &&
+                            (entity.title != snapshot.title || entity.body != snapshot.serializedBody))
+                    )
+                val parsed = if (needsInitialLoad || shouldRefreshContent) {
+                    withContext(Dispatchers.Default) {
+                        val blocks = NoteFormatting.parseEditorBlocks(entity.body)
                         val derived = NoteFormatting.autoGenerateTitle(entity.body)
+                        blocks to derived
+                    }
+                } else {
+                    null
+                }
+                _uiState.update { current ->
+                    if (!current.isLoaded && parsed != null) {
+                        val (parsedBlocks, derived) = parsed
+                        nextBlockUid = parsedBlocks.size + 1
                         val manual = entity.title.isNotBlank() && entity.title != derived
                         current.copy(
                             title = entity.title,
@@ -126,16 +176,12 @@ class NoteEditorViewModel(
                             isLoaded = true
                         )
                     } else {
-                        val hasPendingLocalEdits = localEditGeneration > lastSavedGeneration
-                        val shouldRefreshContent = entity.isReadOnly ||
-                            (!entity.isDirty && !hasPendingLocalEdits &&
-                                (entity.title != current.title || entity.body != current.serializedBody))
-                        val nextBlocks = if (shouldRefreshContent) {
-                            NoteFormatting.parseEditorBlocks(entity.body).map { it.copy(uid = newUid()) }
+                        val nextBlocks = if (shouldRefreshContent && parsed != null) {
+                            parsed.first.map { it.copy(uid = newUid()) }
                         } else {
                             current.blocks
                         }
-                        val nextDerived = if (shouldRefreshContent) NoteFormatting.autoGenerateTitle(entity.body) else ""
+                        val nextDerived = if (shouldRefreshContent && parsed != null) parsed.second else ""
                         current.copy(
                             colorKey = NoteColor.resolveForNote(entity.color, entity.id).key,
                             isPinned = entity.isPinned,

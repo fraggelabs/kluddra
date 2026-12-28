@@ -3,6 +3,8 @@ package app.kluddra.android
 import android.app.Application
 import android.os.StrictMode
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.AndroidComposeUiFlags
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.work.Configuration
 import app.kluddra.android.data.export.LocalExporter
 import app.kluddra.android.data.local.KluddraDatabase
@@ -49,7 +51,11 @@ class KluddraApp : Application(), Configuration.Provider {
     lateinit var container: AppContainer
         private set
 
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
+        // Use Android's native Framework VelocityTracker (matching RecyclerView / Google Keep)
+        // for crisp 120 Hz touch responsiveness and fling physics on high-refresh-rate screens.
+        AndroidComposeUiFlags.isFrameworkVelocityTrackerEnabled = true
         super.onCreate()
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(

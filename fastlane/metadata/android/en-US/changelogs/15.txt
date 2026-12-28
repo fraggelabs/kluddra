@@ -1,0 +1,4 @@
+What's new in 1.1.11:
+• Snappier 120 Hz touch & fling physics using Android's native Framework VelocityTracker
+• Eliminated per-card scroll coroutines/Animatables and extra layout nodes (-54% scroll p90, -64% max frame spikes)
+• Instant frame-0 note opening with no blank/color flash, off-main-thread editor parsing, and per-row typing recomposition

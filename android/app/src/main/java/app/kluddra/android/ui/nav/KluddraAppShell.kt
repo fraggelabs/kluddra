@@ -305,8 +305,6 @@ fun KluddraAppShell(
     val mainContent: @Composable () -> Unit = {
         when (primaryDestination) {
             PrimaryDestination.NOTES -> {
-                val notesState by notesVm.uiState.collectAsStateWithLifecycle()
-                val editorState by editorVm.uiState.collectAsStateWithLifecycle()
                 // Scoped strictly to PrimaryDestination.NOTES so the navigator's internal
                 // SeekableTransitionState shares the exact lifecycle of NavigableListDetailPaneScaffold
                 // (never reused across tab switches, Settings overlays, or layout changes).
@@ -346,6 +344,9 @@ fun KluddraAppShell(
                         .background(MaterialTheme.colorScheme.background),
                     listPane = {
                         AnimatedPane {
+                            // Collected strictly inside listPane so typing/editing in detailPane
+                            // NEVER recomposes NavigableListDetailPaneScaffold or NotesOverviewScreen.
+                            val notesState by notesVm.uiState.collectAsStateWithLifecycle()
                             NotesOverviewScreen(
                                 state = notesState,
                                 isSyncEnabled = resolvedSettings.isSignedIn,
@@ -355,17 +356,19 @@ fun KluddraAppShell(
                                 onQueryChange = notesVm::onQueryChange,
                                 onToggleLayout = notesVm::toggleLayoutMode,
                                 onSortOrderChange = notesVm::setSortOrder,
-                                onNoteClick = { noteId ->
-                                    activeNoteId = noteId
-                                    editorVm.openNote(noteId)
+                                onNoteClick = { note ->
+                                    activeNoteId = note.id
+                                    if (!isDualPane) isInSinglePaneEditor = true
+                                    editorVm.openNote(note.id, seedNote = note)
                                     scope.launch {
-                                        listDetailNavigator.navigateTo(ListDetailPaneScaffoldRole.Detail, noteId)
+                                        listDetailNavigator.navigateTo(ListDetailPaneScaffoldRole.Detail, note.id)
                                     }
                                 },
                                 onCreateNote = {
                                     editorVm.openNote(null)
                                     val freshId = editorVm.uiState.value.noteId
                                     activeNoteId = freshId
+                                    if (!isDualPane) isInSinglePaneEditor = true
                                     scope.launch {
                                         listDetailNavigator.navigateTo(ListDetailPaneScaffoldRole.Detail, freshId)
                                     }
@@ -396,6 +399,9 @@ fun KluddraAppShell(
                                     )
                                 }
                             } else {
+                                // Collected strictly inside detailPane so list/sync updates in listPane
+                                // NEVER recompose NoteEditorScreen.
+                                val editorState by editorVm.uiState.collectAsStateWithLifecycle()
                                 NoteEditorScreen(
                                     state = editorState,
                                     showBackButton = !isDualPane,
@@ -413,11 +419,13 @@ fun KluddraAppShell(
                                         editorVm.moveToTrash()
                                         activeNoteId = null
                                         if (!isDualPane) {
+                                            isInSinglePaneEditor = false
                                             scope.launch { listDetailNavigator.navigateBack() }
                                         }
                                     },
                                     onFlushSave = editorVm::flushSaveNow,
                                     onBack = {
+                                        if (!isDualPane) isInSinglePaneEditor = false
                                         scope.launch { listDetailNavigator.navigateBack() }
                                     },
                                     shareTextProvider = editorVm::shareText
