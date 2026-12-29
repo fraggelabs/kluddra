@@ -94,8 +94,8 @@ class NoteRepository(
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return noteDao.observeActiveNotes()
         val ftsTokens = trimmed
-            .split(Regex("\\s+"))
-            .map { it.replace(Regex("[^\\p{L}\\p{N}]"), "") }
+            .split(WHITESPACE_REGEX)
+            .map { it.replace(NON_WORD_REGEX, "") }
             .filter { it.isNotEmpty() }
         if (ftsTokens.isEmpty()) return noteDao.searchActiveNotesLike(trimmed)
         val ftsQuery = ftsTokens.joinToString(" ") { "$it*" }
@@ -430,5 +430,10 @@ class NoteRepository(
         if (signedIn) {
             syncScheduler.enqueueImmediateSync(delayMs = 400L)
         }
+    }
+
+    private companion object {
+        val WHITESPACE_REGEX = Regex("\\s+")
+        val NON_WORD_REGEX = Regex("[^\\p{L}\\p{N}]")
     }
 }

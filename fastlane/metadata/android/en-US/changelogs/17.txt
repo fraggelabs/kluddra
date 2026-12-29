@@ -1,0 +1,4 @@
+What's new in 1.1.13:
+• Smoother Shopping list scrolling & keyboard transitions with single-layer rows and zero-recomposition IME insets
+• Cached FAB shadow bitmap and draw-phase sync indicator animations (zero 120 Hz recompositions)
+• Preserved scroll position across Notes & Shopping tabs, zero unstable Compose parameters, lighter read-only editor rendering, and refreshed ART Baseline Profile

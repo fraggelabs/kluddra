@@ -193,7 +193,7 @@ fun SettingsScreen(
                 .padding(innerPadding)
         ) {
             // Section 1: Server & Sync (or Local-only mode with optional server connection)
-            item(key = "section_server") {
+            item(key = "section_server", contentType = "settings_section") {
                 if (!state.settings.isSignedIn) {
                     SettingsGroupCard(title = stringResource(R.string.settings_section_server)) {
                         ListItem(
@@ -426,7 +426,7 @@ fun SettingsScreen(
             }
 
             // Section 2: Appearance (Language follows system automatically!)
-            item(key = "section_appearance") {
+            item(key = "section_appearance", contentType = "settings_section") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_appearance)) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Text(
@@ -481,7 +481,7 @@ fun SettingsScreen(
             }
 
             // Section 3: Your Data (Trash & Open Export)
-            item(key = "section_data") {
+            item(key = "section_data", contentType = "settings_section") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_data)) {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.nav_trash)) },
@@ -518,7 +518,7 @@ fun SettingsScreen(
             }
 
             // Section 4: About
-            item(key = "section_about") {
+            item(key = "section_about", contentType = "settings_section") {
                 SettingsGroupCard(title = stringResource(R.string.settings_section_about)) {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.app_name)) },

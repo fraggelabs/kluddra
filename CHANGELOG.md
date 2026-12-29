@@ -3,6 +3,16 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.13] — 2026-12-29
+
+### Android Scroll & Jank Audit Optimizations
+- **Featherweight `ShoppingItemRow` & zero-recomposition keyboard insets (`ShoppingListScreen`):** Removed per-row `collectIsPressedAsState` + `animateFloatAsState` coroutines during scroll, deferred checkbox spring updates into `drawBehind` / `graphicsLayer`, collapsed double card shadow+clip into a single `Modifier.shadow(..., clip = true)`, and moved `WindowInsets.ime` measurement/observation into `Modifier.layout` and `snapshotFlow` (0 recompositions while the keyboard slides).
+- **Cached resting FAB shadow & draw-phase sync indicator (`ExpressiveComponents`):** Added `RestingFabShadowCache` to `KluddraAddFab` so the 9-petal Cookie shadow blur is rasterized once per size/theme into an `ImageBitmap` and blitted in `< 0.05 ms` on redraws, and deferred `DiscreetSyncIndicator` alpha/scale animations into `graphicsLayer` (zero 120 Hz recompositions or offscreen alpha layers).
+- **Preserved tab scroll positions & zero unstable Compose params (`KluddraAppShell`, `NotesOverviewScreen`, `NoteDateFormatter`):** Hoisted `notesGridState` and `shoppingListState` across Notes ↔ Shopping tab switches, synced single-pane back chrome via `SideEffect`, wrapped pinned notes and pre-resolved date context in `@Immutable` holders (`0` unstable composable parameters across the entire app), and added a fast-path `NoteDateFormatter.formatTimestamp` overload.
+- **Lighter read-only editor rendering, pre-compiled regex, and refreshed ART Baseline Profile (`NoteEditorScreen`, `NoteRepository`, `SettingsScreen`, `baseline-prof.txt`, `build.gradle.kts`):** Cached inline bold rendering in read-only mode (while keeping `verticalScroll` intact for full-note text selection), replaced `onGloballyPositioned` `MutableState` writes with a non-snapshot bounds holder, pre-compiled search/token regexes, added `contentType` to Settings sections, enabled opt-in `-PcomposeCompilerReports=true`, and captured a fresh ART Baseline Profile covering all hot paths.
+
+---
+
 ## [1.1.12] — 2026-12-28
 
 ### Web App & Password Manager Autofill

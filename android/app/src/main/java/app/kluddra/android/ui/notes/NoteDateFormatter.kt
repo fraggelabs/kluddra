@@ -1,6 +1,7 @@
 package app.kluddra.android.ui.notes
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -32,9 +33,34 @@ object NoteDateFormatter {
         locale: Locale = Locale.getDefault()
     ): String {
         if (epochMillis <= 0L) return ""
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        return formatTimestamp(
+            epochMillis = epochMillis,
+            todayWithTimeTemplate = todayWithTimeTemplate,
+            yesterdayLabel = yesterdayLabel,
+            is24Hour = is24Hour,
+            today = today,
+            zoneId = zoneId,
+            locale = locale
+        )
+    }
+
+    /**
+     * Fast-path overload accepting a pre-resolved [today], [zoneId], and [locale] so scrolling
+     * lists never re-query [System.currentTimeMillis] or [ZoneId.systemDefault] per card.
+     */
+    fun formatTimestamp(
+        epochMillis: Long,
+        todayWithTimeTemplate: String,
+        yesterdayLabel: String,
+        is24Hour: Boolean,
+        today: LocalDate,
+        zoneId: ZoneId,
+        locale: Locale
+    ): String {
+        if (epochMillis <= 0L) return ""
         val dt = Instant.ofEpochMilli(epochMillis).atZone(zoneId)
         val noteDate = dt.toLocalDate()
-        val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
 
         return when {
             noteDate == today -> {

@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -82,6 +83,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -136,6 +138,18 @@ import app.kluddra.android.ui.theme.LocalKluddraDarkTheme
 import app.kluddra.android.ui.theme.LocalKluddraElevation
 import kotlinx.coroutines.launch
 
+@Immutable
+private data class PinnedNotesList(
+    val notes: List<NoteCardUiModel>
+)
+
+@Immutable
+private data class DateFormatContext(
+    val today: java.time.LocalDate,
+    val zoneId: java.time.ZoneId,
+    val locale: java.util.Locale
+)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NotesOverviewScreen(
@@ -154,6 +168,7 @@ fun NotesOverviewScreen(
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     isSyncEnabled: Boolean = true,
     collapseTopBarOnScroll: Boolean = false
 ) {
@@ -164,7 +179,6 @@ fun NotesOverviewScreen(
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val gridState = rememberLazyStaggeredGridState()
 
     var actionSheetNote by remember { mutableStateOf<NoteCardUiModel?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -179,6 +193,11 @@ fun NotesOverviewScreen(
     val is24Hour = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
     val todayTimeTemplate = stringResource(R.string.date_today_time)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
+    val zoneId = remember { java.time.ZoneId.systemDefault() }
+    val locale = remember(todayTimeTemplate) { java.util.Locale.getDefault() }
+    val today = remember(state.pinnedNotes, state.otherNotes, zoneId) { java.time.LocalDate.now(zoneId) }
+    val dateFormatContext = remember(today, zoneId, locale) { DateFormatContext(today, zoneId, locale) }
+    val pinnedNotesList = remember(state.pinnedNotes) { PinnedNotesList(state.pinnedNotes) }
     val showCreatedDate = state.sortOrder == NotesSortOrder.CREATED_DESC || state.sortOrder == NotesSortOrder.CREATED_ASC
     // Search field is NEVER mounted until the user explicitly taps the Search button ->
     // switching to the Notes tab never focuses search or pops up the keyboard.
@@ -435,13 +454,14 @@ fun NotesOverviewScreen(
                             contentType = "pinned_container"
                         ) {
                             PinnedNotesContainer(
-                                state = state,
+                                pinned = pinnedNotesList,
                                 columns = effectiveColumns,
                                 selectedNoteId = selectedNoteId,
                                 showCreatedDate = showCreatedDate,
                                 todayTimeTemplate = todayTimeTemplate,
                                 yesterdayLabel = yesterdayLabel,
                                 is24Hour = is24Hour,
+                                dateFormatContext = dateFormatContext,
                                 onNoteClick = onNoteClick,
                                 onNoteLongClick = { card ->
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -471,12 +491,15 @@ fun NotesOverviewScreen(
                         ) { card ->
                             val note = card.note
                             val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
+                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
                                 NoteDateFormatter.formatTimestamp(
                                     epochMillis = ts,
                                     todayWithTimeTemplate = todayTimeTemplate,
                                     yesterdayLabel = yesterdayLabel,
-                                    is24Hour = is24Hour
+                                    is24Hour = is24Hour,
+                                    today = today,
+                                    zoneId = zoneId,
+                                    locale = locale
                                 )
                             }
                             NoteCard(
@@ -737,18 +760,22 @@ private fun ActiveSearchBar(
 
 @Composable
 private fun PinnedNotesContainer(
-    state: NotesOverviewUiState,
+    pinned: PinnedNotesList,
     columns: Int,
     selectedNoteId: String?,
     showCreatedDate: Boolean,
     todayTimeTemplate: String,
     yesterdayLabel: String,
     is24Hour: Boolean,
+    dateFormatContext: DateFormatContext,
     onNoteClick: (NoteListItem) -> Unit,
     onNoteLongClick: (NoteCardUiModel) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val notes = state.pinnedNotes
+    val notes = pinned.notes
+    val today = dateFormatContext.today
+    val zoneId = dateFormatContext.zoneId
+    val locale = dateFormatContext.locale
     val darkTheme = LocalKluddraDarkTheme.current
     val elev = LocalKluddraElevation.current
     val trayShape = RoundedCornerShape(30.dp)
@@ -823,8 +850,8 @@ private fun PinnedNotesContainer(
                             val note = card.note
                             key(note.id) {
                                 val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
-                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
+                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale)
                                 }
                                 NoteCard(
                                     item = card,
@@ -845,8 +872,8 @@ private fun PinnedNotesContainer(
                             val note = card.note
                             key(note.id) {
                                 val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
-                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
+                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale)
                                 }
                                 NoteCard(
                                     item = card,
@@ -869,8 +896,8 @@ private fun PinnedNotesContainer(
                         val note = card.note
                         key(note.id) {
                             val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour) {
-                                NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour)
+                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
+                                NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale)
                             }
                             NoteCard(
                                 item = card,

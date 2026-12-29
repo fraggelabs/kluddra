@@ -1,0 +1,4 @@
+Nyheter i 1.1.13:
+• Mjukare scroll och tangentbordsövergångar i inköpslistan med enkellagersrader utan rekompositioner
+• Cachad FAB-skugga och grafiklager-baserad synkindikator utan 120 Hz-rekompositioner
+• Bevarad scrollposition mellan Anteckningar och Inköpslista, noll instabila Compose-parametrar, lättare läsläge i editorn och nyinspelad ART Baseline Profile

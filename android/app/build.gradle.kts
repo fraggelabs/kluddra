@@ -37,8 +37,8 @@ android {
         applicationId = "app.kluddra.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.1.12"
+        versionCode = 17
+        versionName = "1.1.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -120,6 +120,14 @@ android {
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
     arg("room.incremental", "true")
+}
+
+composeCompiler {
+    if (project.findProperty("composeCompilerReports") == "true") {
+        val reportsDir = layout.buildDirectory.dir("compose_compiler")
+        reportsDestination.set(reportsDir)
+        metricsDestination.set(reportsDir)
+    }
 }
 
 dependencies {

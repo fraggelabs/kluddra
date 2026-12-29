@@ -137,6 +137,12 @@ import app.kluddra.android.ui.theme.NoteColor
 import kotlinx.coroutines.delay
 import java.util.Locale
 
+private class EditorHitTestBounds {
+    var rootOffset: Offset = Offset.Zero
+    var colorPickerBounds: Rect? = null
+    var paletteButtonBounds: Rect? = null
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoteEditorScreen(
@@ -171,24 +177,29 @@ fun NoteEditorScreen(
     val todayTimeTemplate = stringResource(R.string.date_today_time)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
     val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val zoneId = remember { java.time.ZoneId.systemDefault() }
+    val locale = remember(todayTimeTemplate) { Locale.getDefault() }
+    val today = remember(state.noteId, state.updatedAt, zoneId) { java.time.LocalDate.now(zoneId) }
     val hasDistinctEdit = NoteDateFormatter.hasDistinctEditTime(state.createdAt, state.updatedAt)
-    val formattedUpdated = remember(state.updatedAt, todayTimeTemplate, yesterdayLabel, is24Hour) {
-        val locale = Locale.getDefault()
+    val formattedUpdated = remember(state.updatedAt, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
         NoteDateFormatter.formatTimestamp(
             epochMillis = state.updatedAt,
             todayWithTimeTemplate = todayTimeTemplate,
             yesterdayLabel = yesterdayLabel,
             is24Hour = is24Hour,
+            today = today,
+            zoneId = zoneId,
             locale = locale
         ).replaceFirstChar { it.lowercase(locale) }
     }
-    val formattedCreated = remember(state.createdAt, todayTimeTemplate, yesterdayLabel, is24Hour) {
-        val locale = Locale.getDefault()
+    val formattedCreated = remember(state.createdAt, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
         NoteDateFormatter.formatTimestamp(
             epochMillis = state.createdAt,
             todayWithTimeTemplate = todayTimeTemplate,
             yesterdayLabel = yesterdayLabel,
             is24Hour = is24Hour,
+            today = today,
+            zoneId = zoneId,
             locale = locale
         ).replaceFirstChar { it.lowercase(locale) }
     }
@@ -218,9 +229,8 @@ fun NoteEditorScreen(
     // auto-focus a field or pop up the keyboard while reading. Unlocks on the user's first touch.
     var allowTitleFocus by remember(state.noteId) { mutableStateOf(false) }
     var allowBodyFocus by remember(state.noteId) { mutableStateOf(state.isNewNote) }
-    var rootOffset by remember { mutableStateOf(Offset.Zero) }
-    var colorPickerBounds by remember { mutableStateOf<Rect?>(null) }
-    var paletteButtonBounds by remember { mutableStateOf<Rect?>(null) }
+    // Non-snapshot holder so onGloballyPositioned updates during IME/layout never trigger recompositions.
+    val hitTestBounds = remember(state.noteId) { EditorHitTestBounds() }
 
     BackHandler(enabled = showColorPicker) {
         showColorPicker = false
@@ -312,7 +322,7 @@ fun NoteEditorScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootOffset = it.positionInRoot() }
+            .onGloballyPositioned { hitTestBounds.rootOffset = it.positionInRoot() }
             .pointerInput(state.noteId) {
                 awaitPointerEventScope {
                     while (true) {
@@ -324,9 +334,9 @@ fun NoteEditorScreen(
                             if (!allowBodyFocus) allowBodyFocus = true
                             if (!allowTitleFocus) allowTitleFocus = true
                             if (showColorPicker) {
-                                val rootPos = down.position + rootOffset
-                                val insidePicker = colorPickerBounds?.contains(rootPos) == true
-                                val insidePaletteBtn = paletteButtonBounds?.contains(rootPos) == true
+                                val rootPos = down.position + hitTestBounds.rootOffset
+                                val insidePicker = hitTestBounds.colorPickerBounds?.contains(rootPos) == true
+                                val insidePaletteBtn = hitTestBounds.paletteButtonBounds?.contains(rootPos) == true
                                 if (!insidePicker && !insidePaletteBtn) {
                                     showColorPicker = false
                                 }
@@ -373,7 +383,7 @@ fun NoteEditorScreen(
                             enabled = !state.isReadOnly,
                             modifier = Modifier
                                 .size(38.dp)
-                                .onGloballyPositioned { paletteButtonBounds = it.boundsInRoot() }
+                                .onGloballyPositioned { hitTestBounds.paletteButtonBounds = it.boundsInRoot() }
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -604,55 +614,66 @@ fun NoteEditorScreen(
                             } else if (displayTitle.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                             }
-                            state.blocks.forEachIndexed { idx, block ->
-                                when (block.type) {
-                                    NoteBlockType.CHECKBOX -> {
-                                        Row(
-                                            verticalAlignment = Alignment.Top,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (block.isChecked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier
-                                                    .padding(top = 1.dp)
-                                                    .size(22.dp)
-                                            )
-                                            Text(
-                                                text = NoteFormatting.renderInlineBold(block.text),
-                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                    textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
-                                                ),
-                                                color = if (block.isChecked) {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                } else {
-                                                    MaterialTheme.colorScheme.onBackground
-                                                }
-                                            )
-                                        }
+                            var readOnlyOrdinal = 0
+                            state.blocks.forEach { block ->
+                                if (block.type == NoteBlockType.NUMBERED) {
+                                    readOnlyOrdinal++
+                                } else {
+                                    readOnlyOrdinal = 0
+                                }
+                                val num = readOnlyOrdinal
+                                key(block.uid) {
+                                    val rendered = remember(block.text) {
+                                        NoteFormatting.renderInlineBold(block.text)
                                     }
-                                    NoteBlockType.NUMBERED -> {
-                                        val num = NoteFormatting.numberForIndex(state.blocks, idx)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    when (block.type) {
+                                        NoteBlockType.CHECKBOX -> {
+                                            Row(
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (block.isChecked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier
+                                                        .padding(top = 1.dp)
+                                                        .size(22.dp)
+                                                )
+                                                Text(
+                                                    text = rendered,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None
+                                                    ),
+                                                    color = if (block.isChecked) {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onBackground
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        NoteBlockType.NUMBERED -> {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    text = "$num.",
+                                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = rendered,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onBackground
+                                                )
+                                            }
+                                        }
+                                        NoteBlockType.PARAGRAPH -> {
                                             Text(
-                                                text = "$num.",
-                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = NoteFormatting.renderInlineBold(block.text),
+                                                text = rendered,
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 color = MaterialTheme.colorScheme.onBackground
                                             )
                                         }
-                                    }
-                                    NoteBlockType.PARAGRAPH -> {
-                                        Text(
-                                            text = NoteFormatting.renderInlineBold(block.text),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
                                     }
                                 }
                             }
@@ -807,7 +828,7 @@ fun NoteEditorScreen(
                                     elevation = if (darkTheme) 12.dp else 9.dp,
                                     shape = pickerShape
                                 )
-                                .onGloballyPositioned { colorPickerBounds = it.boundsInRoot() }
+                                .onGloballyPositioned { hitTestBounds.colorPickerBounds = it.boundsInRoot() }
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

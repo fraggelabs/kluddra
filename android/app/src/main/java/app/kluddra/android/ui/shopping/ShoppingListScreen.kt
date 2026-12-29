@@ -2,7 +2,7 @@ package app.kluddra.android.ui.shopping
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,10 +11,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -86,15 +85,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -105,6 +109,7 @@ import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -164,6 +169,7 @@ fun ShoppingListScreen(
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    lazyListState: LazyListState = rememberLazyListState(),
     isSyncEnabled: Boolean = true,
     collapseTopBarOnScroll: Boolean = false
 ) {
@@ -211,7 +217,6 @@ fun ShoppingListScreen(
         }
     }
 
-    val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val fromId = from.key as? String ?: return@rememberReorderableLazyListState
         val toId = to.key as? String ?: return@rememberReorderableLazyListState
@@ -660,28 +665,46 @@ private fun ImeInlineBottomSpacer(
 ) {
     if (!hasMeasuredBounds) return
     val density = LocalDensity.current
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
-    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
+    val navBarInsets = WindowInsets.navigationBars
 
-    // Only suppress placementSpec while the IME is actively animating open/closed so newly added
-    // items at the top of the list still smoothly glide existing rows down while typing!
-    val imeAnimating = imeBottomPx != imeTargetBottomPx
-    LaunchedEffect(imeAnimating) {
-        if (imeAnimating) {
-            inputHolder.isImeTransitioning = true
-        } else {
-            delay(80L)
-            inputHolder.isImeTransitioning = false
+    // Track IME animation state via snapshotFlow so keyboard animation frames never recompose
+    // this spacer composable on every 120 Hz vsync tick.
+    LaunchedEffect(imeInsets, imeTargetInsets, density) {
+        var lastAnimating = false
+        snapshotFlow {
+            imeInsets.getBottom(density) != imeTargetInsets.getBottom(density)
+        }.collect { animating ->
+            if (animating) {
+                lastAnimating = true
+                inputHolder.isImeTransitioning = true
+            } else if (lastAnimating) {
+                lastAnimating = false
+                delay(80L)
+                inputHolder.isImeTransitioning = false
+            }
         }
     }
 
-    val effectiveBottomPx = maxOf(imeBottomPx, navBarBottomPx)
-    val rawHeightDp = with(density) {
-        (effectiveBottomPx - bottomOccupiedBelowPx).coerceAtLeast(0).toDp()
-    }
-    val heightDp = (rawHeightDp - 10.dp).coerceAtLeast(0.dp)
-    Spacer(modifier = Modifier.height(heightDp))
+    // Measure spacer height strictly in the layout phase (0 recompositions during IME slide!).
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val imeBottomPx = imeInsets.getBottom(this)
+                val navBarBottomPx = navBarInsets.getBottom(this)
+                val effectiveBottomPx = maxOf(imeBottomPx, navBarBottomPx)
+                val heightPx = (effectiveBottomPx - bottomOccupiedBelowPx - 10.dp.roundToPx())
+                    .coerceAtLeast(0)
+                val placeable = measurable.measure(
+                    constraints.copy(minHeight = heightPx, maxHeight = heightPx)
+                )
+                layout(placeable.width, heightPx) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
@@ -698,23 +721,26 @@ private fun InlineAddShoppingItemRow(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    var sawImeOpen by remember { mutableStateOf(false) }
+    val imeInsets = WindowInsets.ime
+    val imeTargetInsets = WindowInsets.imeAnimationTarget
 
     val value = holder.text
     val isFocused = holder.isFocused
 
-    val imeVisible = WindowInsets.isImeVisible
-    val imeBottomPx = WindowInsets.ime.getBottom(density)
-    val imeTargetBottomPx = WindowInsets.imeAnimationTarget.getBottom(density)
-
-    // Unfocus immediately at t=0ms when the user dismisses the keyboard (zero lag, zero bounce).
-    LaunchedEffect(imeTargetBottomPx, imeBottomPx, imeVisible) {
-        if (imeBottomPx > 0) {
-            sawImeOpen = true
-        }
-        if (sawImeOpen && (imeTargetBottomPx == 0 || (!imeVisible && imeBottomPx == 0))) {
-            sawImeOpen = false
-            focusManager.clearFocus(force = true)
+    // Unfocus immediately at t=0ms when the user dismisses the keyboard (zero lag, zero bounce)
+    // using snapshotFlow so keyboard slide frames never recompose InlineAddShoppingItemRow.
+    LaunchedEffect(imeInsets, imeTargetInsets, density) {
+        var sawImeOpen = false
+        snapshotFlow {
+            imeInsets.getBottom(density) to imeTargetInsets.getBottom(density)
+        }.collect { (imeBottomPx, imeTargetBottomPx) ->
+            if (imeBottomPx > 0) {
+                sawImeOpen = true
+            }
+            if (sawImeOpen && (imeTargetBottomPx == 0 || imeBottomPx == 0)) {
+                sawImeOpen = false
+                focusManager.clearFocus(force = true)
+            }
         }
     }
 
@@ -851,7 +877,6 @@ private fun InlineAddShoppingItemRow(
                             .onPreInterceptKeyBeforeSoftKeyboard { event ->
                                 if (event.key == Key.Back) {
                                     if (event.type == KeyEventType.KeyUp) {
-                                        sawImeOpen = false
                                         holder.isImeTransitioning = true
                                         focusManager.clearFocus(force = true)
                                         keyboardController?.hide()
@@ -903,38 +928,30 @@ private fun ShoppingItemRow(
     dragHandleModifier: Modifier = Modifier
 ) {
     val semantics = LocalKluddraSemantics.current
-    val rowInteractionSource = remember { MutableInteractionSource() }
-    val isRowPressed by rowInteractionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (isRowPressed && !isDragging) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 700f),
-        label = "shopping_row_press_scale"
-    )
-    // Single unified spring drives checkbox fill, row tint, checkbox bounce, and check-icon pop
-    // (cuts per-row Animatable coroutines from 5 down to 2 and eliminates extra GraphicsLayers on scroll!).
-    val checkProgress by animateFloatAsState(
-        targetValue = if (displayChecked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.50f, stiffness = 540f),
-        label = "shopping_check_progress"
-    )
-    val clampedProgress = checkProgress.coerceIn(0f, 1f)
+    val elev = LocalKluddraElevation.current
+
+    // Zero running coroutines or Channels on scroll: Animatable only runs when displayChecked
+    // actually changes, and all per-frame reads are deferred to drawBehind / graphicsLayer.
+    val checkProgressAnim = remember { Animatable(if (displayChecked) 1f else 0f) }
+    LaunchedEffect(displayChecked) {
+        val target = if (displayChecked) 1f else 0f
+        if (checkProgressAnim.value != target) {
+            checkProgressAnim.animateTo(
+                targetValue = target,
+                animationSpec = spring(dampingRatio = 0.50f, stiffness = 540f)
+            )
+        }
+    }
 
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val checkboxUncheckedBg = MaterialTheme.colorScheme.surfaceContainerHigh
     val checkedBg = remember(semantics.successContainer, surfaceLow, darkTheme) {
         semantics.successContainer
             .copy(alpha = if (darkTheme) 0.52f else 0.78f)
             .compositeOver(surfaceLow)
     }
-    val containerColor = if (isDragging) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        lerp(surfaceLow, checkedBg, clampedProgress)
-    }
-    val checkboxBg = lerp(
-        MaterialTheme.colorScheme.surfaceContainerHigh,
-        semantics.success,
-        clampedProgress
-    )
     val rowElevation = when {
         isDragging -> 14.dp
         displayChecked -> if (darkTheme) 4.dp else 2.dp
@@ -946,38 +963,37 @@ private fun ShoppingItemRow(
             semantics.success.copy(alpha = if (darkTheme) 0.4f else 0.3f)
         )
     }
-    val scaleModifier = if (pressScale != 1f) {
-        Modifier.graphicsLayer {
-            scaleX = pressScale
-            scaleY = pressScale
-        }
-    } else {
-        Modifier
-    }
 
+    // Single GPU graphicsLayer per row (shadow + clip = true), zero per-row press coroutines!
     Surface(
-        color = containerColor,
+        color = androidx.compose.ui.graphics.Color.Transparent,
         shape = ShoppingRowShape,
         border = when {
-            isDragging -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+            isDragging -> BorderStroke(1.5.dp, primaryColor)
             displayChecked -> checkedBorder
             else -> kluddraRaisedBorder(isColoredSurface = false)
         },
         shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .then(scaleModifier)
-            .kluddraCardShadow(
+            .shadow(
                 elevation = rowElevation,
-                shape = ShoppingRowShape
+                shape = ShoppingRowShape,
+                clip = true,
+                ambientColor = elev.cardAmbientShadow,
+                spotColor = elev.cardSpotShadow
             )
+            .drawBehind {
+                val p = checkProgressAnim.value.coerceIn(0f, 1f)
+                val bg = if (isDragging) primaryContainer else lerp(surfaceLow, checkedBg, p)
+                drawRect(bg)
+            }
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ShoppingRowShape)
                 .clickable(
-                    interactionSource = rowInteractionSource,
+                    interactionSource = null,
                     indication = ripple(),
                     role = Role.Checkbox,
                     onClick = onToggle
@@ -986,13 +1002,7 @@ private fun ShoppingItemRow(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Lightweight tactile rounded-square checkbox: zero inner Surface or idle GraphicsLayers!
-            val isTransitioningCheck = checkProgress > 0.02f && checkProgress != 1f
-            val boxBounceScale = if (isTransitioningCheck) {
-                1f + ((checkProgress - 0.5f).coerceAtLeast(0f) * 0.14f)
-            } else {
-                1f
-            }
+            // Lightweight tactile rounded-square checkbox: all spring motion deferred to draw/layer!
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(44.dp)
@@ -1001,49 +1011,57 @@ private fun ShoppingItemRow(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(26.dp)
-                        .then(
-                            if (boxBounceScale != 1f) {
-                                Modifier.graphicsLayer {
-                                    scaleX = boxBounceScale
-                                    scaleY = boxBounceScale
-                                }
+                        .graphicsLayer {
+                            val raw = checkProgressAnim.value
+                            val bounce = if (raw > 0.02f && raw != 1f) {
+                                1f + ((raw - 0.5f).coerceAtLeast(0f) * 0.14f)
                             } else {
-                                Modifier
+                                1f
                             }
-                        )
-                        .background(checkboxBg, ShoppingCheckboxShape)
-                        .then(
-                            if (clampedProgress < 0.5f) {
-                                Modifier.border(
-                                    width = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = ShoppingCheckboxShape
+                            scaleX = bounce
+                            scaleY = bounce
+                        }
+                        .drawBehind {
+                            val p = checkProgressAnim.value.coerceIn(0f, 1f)
+                            val cornerPx = 10.dp.toPx()
+                            val corner = CornerRadius(cornerPx, cornerPx)
+                            drawRoundRect(
+                                color = lerp(checkboxUncheckedBg, semantics.success, p),
+                                cornerRadius = corner
+                            )
+                            if (p < 0.5f) {
+                                val strokePx = 2.dp.toPx()
+                                val inset = strokePx / 2f
+                                drawRoundRect(
+                                    color = primaryColor,
+                                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                                    size = androidx.compose.ui.geometry.Size(
+                                        size.width - strokePx,
+                                        size.height - strokePx
+                                    ),
+                                    cornerRadius = CornerRadius(
+                                        (cornerPx - inset).coerceAtLeast(0f),
+                                        (cornerPx - inset).coerceAtLeast(0f)
+                                    ),
+                                    style = Stroke(width = strokePx)
                                 )
-                            } else {
-                                Modifier
                             }
-                        )
+                        }
                 ) {
-                    if (checkProgress > 0.05f) {
-                        val iconScale = checkProgress.coerceAtLeast(0f)
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = item.text,
-                            tint = semantics.onSuccess,
-                            modifier = Modifier
-                                .size(17.dp)
-                                .then(
-                                    if (iconScale != 1f) {
-                                        Modifier.graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = item.text,
+                        tint = semantics.onSuccess,
+                        modifier = Modifier
+                            .size(17.dp)
+                            .graphicsLayer {
+                                val raw = checkProgressAnim.value
+                                val visibleScale = if (raw > 0.05f) raw.coerceAtLeast(0f) else 0f
+                                scaleX = visibleScale
+                                scaleY = visibleScale
+                                alpha = if (raw > 0.05f) 1f else 0f
+                            }
+                    )
                 }
             }
 

@@ -77,10 +77,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -280,6 +282,80 @@ private fun fillMorphPath(
     outPath.close()
 }
 
+private class RestingFabShadowCache {
+    var bitmap: ImageBitmap? = null
+    var widthPx: Int = 0
+    var heightPx: Int = 0
+    var padPx: Int = 0
+    var containerArgb: Int = 0
+    var ambientArgb: Int = 0
+    var keyArgb: Int = 0
+
+    fun getOrRender(
+        morph: Morph,
+        widthPx: Int,
+        heightPx: Int,
+        padPx: Int,
+        ambientRadiusPx: Float,
+        ambientDyPx: Float,
+        keyRadiusPx: Float,
+        keyDyPx: Float,
+        containerArgb: Int,
+        ambientArgb: Int,
+        keyArgb: Int,
+        scratchPath: Path,
+        ambientPaint: android.graphics.Paint,
+        keyPaint: android.graphics.Paint
+    ): ImageBitmap? {
+        if (widthPx <= 0 || heightPx <= 0) return null
+        val existing = bitmap
+        if (existing != null &&
+            this.widthPx == widthPx &&
+            this.heightPx == heightPx &&
+            this.padPx == padPx &&
+            this.containerArgb == containerArgb &&
+            this.ambientArgb == ambientArgb &&
+            this.keyArgb == keyArgb
+        ) {
+            return existing
+        }
+        val totalW = widthPx + padPx * 2
+        val totalH = heightPx + padPx * 2
+        val bmp = android.graphics.Bitmap.createBitmap(
+            totalW,
+            totalH,
+            android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val canvas = android.graphics.Canvas(bmp)
+        canvas.translate(padPx.toFloat(), padPx.toFloat())
+        fillMorphPath(
+            morph = morph,
+            progress = 0f,
+            rotationDegrees = 0f,
+            size = Size(widthPx.toFloat(), heightPx.toFloat()),
+            outPath = scratchPath
+        )
+        val androidPath = scratchPath.asAndroidPath()
+        ambientPaint.color = containerArgb
+        ambientPaint.setShadowLayer(ambientRadiusPx, 0f, ambientDyPx, ambientArgb)
+        canvas.drawPath(androidPath, ambientPaint)
+
+        keyPaint.color = containerArgb
+        keyPaint.setShadowLayer(keyRadiusPx, 0f, keyDyPx, keyArgb)
+        canvas.drawPath(androidPath, keyPaint)
+
+        return bmp.asImageBitmap().also {
+            bitmap = it
+            this.widthPx = widthPx
+            this.heightPx = heightPx
+            this.padPx = padPx
+            this.containerArgb = containerArgb
+            this.ambientArgb = ambientArgb
+            this.keyArgb = keyArgb
+        }
+    }
+}
+
 private class MorphPolygonShape(
     private val morph: Morph,
     private val progress: Float,
@@ -386,6 +462,7 @@ fun KluddraAddFab(
     val ambientPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val keyPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val shadowPath = remember { Path() }
+    val restingShadowCache = remember { RestingFabShadowCache() }
     val fabBorder = remember(darkTheme) {
         BorderStroke(
             width = 1.25.dp,
@@ -414,6 +491,32 @@ fun KluddraAddFab(
                 scaleY = combinedScale
             }
             .drawBehind {
+                if (!pressed && morphProgress == 0f && combinedRotation == 0f) {
+                    val padPx = 28.dp.roundToPx()
+                    val cached = restingShadowCache.getOrRender(
+                        morph = cookieToCircleMorph,
+                        widthPx = size.width.roundToInt(),
+                        heightPx = size.height.roundToInt(),
+                        padPx = padPx,
+                        ambientRadiusPx = 16.dp.toPx(),
+                        ambientDyPx = 6.dp.toPx(),
+                        keyRadiusPx = 6.dp.toPx(),
+                        keyDyPx = 3.dp.toPx(),
+                        containerArgb = containerColor.toArgb(),
+                        ambientArgb = elev.fabAmbientShadow.toArgb(),
+                        keyArgb = elev.fabKeyShadow.toArgb(),
+                        scratchPath = shadowPath,
+                        ambientPaint = ambientPaint,
+                        keyPaint = keyPaint
+                    )
+                    if (cached != null) {
+                        drawImage(
+                            image = cached,
+                            topLeft = Offset(-padPx.toFloat(), -padPx.toFloat())
+                        )
+                        return@drawBehind
+                    }
+                }
                 fillMorphPath(
                     morph = cookieToCircleMorph,
                     progress = morphProgress,
@@ -590,7 +693,7 @@ fun DiscreetSyncIndicator(
         when (syncStatus.kind) {
             SyncStateKind.SYNCING -> {
                 val pulse = rememberInfiniteTransition(label = "sync_pulse")
-                val dotAlpha by pulse.animateFloat(
+                val dotAlphaState = pulse.animateFloat(
                     initialValue = 0.25f,
                     targetValue = 0.95f,
                     animationSpec = infiniteRepeatable(
@@ -613,7 +716,7 @@ fun DiscreetSyncIndicator(
                         Box(
                             modifier = Modifier
                                 .size(9.dp)
-                                .alpha(dotAlpha)
+                                .graphicsLayer { alpha = dotAlphaState.value }
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                         )
@@ -643,7 +746,7 @@ fun DiscreetSyncIndicator(
             }
             SyncStateKind.ERROR, SyncStateKind.AUTH_EXPIRED -> {
                 val pulse = rememberInfiniteTransition(label = "sync_err_pulse")
-                val badgeScale by pulse.animateFloat(
+                val badgeScaleState = pulse.animateFloat(
                     initialValue = 0.94f,
                     targetValue = 1.06f,
                     animationSpec = infiniteRepeatable(
@@ -663,8 +766,9 @@ fun DiscreetSyncIndicator(
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer {
-                            scaleX = badgeScale
-                            scaleY = badgeScale
+                            val s = badgeScaleState.value
+                            scaleX = s
+                            scaleY = s
                         }
                 ) {
                     Box(contentAlignment = Alignment.Center) {

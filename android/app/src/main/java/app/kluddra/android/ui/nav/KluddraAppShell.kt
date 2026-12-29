@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
@@ -50,6 +52,7 @@ import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaf
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -183,6 +186,10 @@ fun KluddraAppShell(
     var activeNoteId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingShareNavigateNoteId by remember { mutableStateOf<String?>(null) }
     var isInSinglePaneEditor by remember { mutableStateOf(false) }
+    // Hoist scroll states across Notes <-> Shopping tab switches so returning to a tab
+    // restores scroll position instantly without re-initializing Lazy state objects.
+    val notesGridState = rememberLazyStaggeredGridState()
+    val shoppingListState = rememberLazyListState()
 
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -316,8 +323,12 @@ fun KluddraAppShell(
                     !isDualPane &&
                         listDetailNavigator.currentDestination?.pane == ListDetailPaneScaffoldRole.Detail
 
-                LaunchedEffect(inSinglePaneDetail) {
-                    isInSinglePaneEditor = inSinglePaneDetail
+                // Sync chrome visibility right after composition commit (including on system Back
+                // gestures) instead of waiting an extra Choreographer frame via LaunchedEffect.
+                SideEffect {
+                    if (isInSinglePaneEditor != inSinglePaneDetail) {
+                        isInSinglePaneEditor = inSinglePaneDetail
+                    }
                 }
 
                 // In dual-pane tablet layout, anchor the open note's list position until the user
@@ -349,6 +360,7 @@ fun KluddraAppShell(
                             val notesState by notesVm.uiState.collectAsStateWithLifecycle()
                             NotesOverviewScreen(
                                 state = notesState,
+                                gridState = notesGridState,
                                 isSyncEnabled = resolvedSettings.isSignedIn,
                                 collapseTopBarOnScroll = isCompactHeight,
                                 selectedNoteId = if (isDualPane) activeNoteId else null,
@@ -440,6 +452,7 @@ fun KluddraAppShell(
                 val shoppingState by shoppingVm.uiState.collectAsStateWithLifecycle()
                 ShoppingListScreen(
                     state = shoppingState,
+                    lazyListState = shoppingListState,
                     isSyncEnabled = resolvedSettings.isSignedIn,
                     collapseTopBarOnScroll = isCompactHeight,
                     onAddItem = shoppingVm::addItem,
@@ -672,7 +685,7 @@ private fun KluddraRailDestinationItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
         label = "rail_item_scale"
@@ -707,8 +720,9 @@ private fun KluddraRailDestinationItem(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(itemShape)
             .clickable(
