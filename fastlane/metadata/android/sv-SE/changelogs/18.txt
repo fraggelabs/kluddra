@@ -1,0 +1,2 @@
+Nyheter i 1.1.14:
+• Riktig höjdbalanserad masonry-layout för fästa anteckningar (placerar alltid nästa fästa kort i den kortaste kolumnen utan tomma glapp)

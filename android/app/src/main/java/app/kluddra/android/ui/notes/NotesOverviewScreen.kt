@@ -109,6 +109,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -117,6 +118,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.kluddra.android.R
@@ -829,61 +832,27 @@ private fun PinnedNotesContainer(
             }
 
             if (columns > 1 && notes.size > 1) {
-                val (leftNotes, rightNotes) = remember(notes) {
-                    val left = ArrayList<NoteCardUiModel>((notes.size + 1) / 2)
-                    val right = ArrayList<NoteCardUiModel>(notes.size / 2)
-                    notes.forEachIndexed { index, card ->
-                        if (index % 2 == 0) left.add(card) else right.add(card)
-                    }
-                    left to right
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
+                PinnedStaggeredGrid(
+                    columns = columns,
+                    horizontalSpacing = 10.dp,
+                    verticalSpacing = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        leftNotes.forEach { card ->
-                            val note = card.note
-                            key(note.id) {
-                                val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
-                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale)
-                                }
-                                NoteCard(
-                                    item = card,
-                                    isSelected = note.id == selectedNoteId,
-                                    isCompactGrid = true,
-                                    dateLabel = dateLabel,
-                                    onClick = { onNoteClick(note) },
-                                    onLongClick = { onNoteLongClick(card) }
-                                )
+                    notes.forEach { card ->
+                        val note = card.note
+                        key(note.id) {
+                            val ts = if (showCreatedDate) note.createdAt else note.updatedAt
+                            val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
+                                NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale)
                             }
-                        }
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rightNotes.forEach { card ->
-                            val note = card.note
-                            key(note.id) {
-                                val ts = if (showCreatedDate) note.createdAt else note.updatedAt
-                                val dateLabel = remember(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale) {
-                                    NoteDateFormatter.formatTimestamp(ts, todayTimeTemplate, yesterdayLabel, is24Hour, today, zoneId, locale)
-                                }
-                                NoteCard(
-                                    item = card,
-                                    isSelected = note.id == selectedNoteId,
-                                    isCompactGrid = true,
-                                    dateLabel = dateLabel,
-                                    onClick = { onNoteClick(note) },
-                                    onLongClick = { onNoteLongClick(card) }
-                                )
-                            }
+                            NoteCard(
+                                item = card,
+                                isSelected = note.id == selectedNoteId,
+                                isCompactGrid = true,
+                                dateLabel = dateLabel,
+                                onClick = { onNoteClick(note) },
+                                onLongClick = { onNoteLongClick(card) }
+                            )
                         }
                     }
                 }
@@ -910,6 +879,84 @@ private fun PinnedNotesContainer(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedStaggeredGrid(
+    columns: Int,
+    horizontalSpacing: Dp,
+    verticalSpacing: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier
+    ) { measurables, constraints ->
+        val safeColumns = columns.coerceAtLeast(1)
+        val hSpacingPx = horizontalSpacing.roundToPx()
+        val vSpacingPx = verticalSpacing.roundToPx()
+        val totalWidth = constraints.maxWidth
+        val availableWidth = (totalWidth - hSpacingPx * (safeColumns - 1)).coerceAtLeast(0)
+        val baseColWidth = availableWidth / safeColumns
+        val extraPx = availableWidth % safeColumns
+
+        val colWidths = IntArray(safeColumns) { col ->
+            baseColWidth + if (col < extraPx) 1 else 0
+        }
+        val colX = IntArray(safeColumns)
+        var runningX = 0
+        for (col in 0 until safeColumns) {
+            colX[col] = runningX
+            runningX += colWidths[col] + hSpacingPx
+        }
+
+        val columnHeights = IntArray(safeColumns)
+        val placeables = ArrayList<androidx.compose.ui.layout.Placeable>(measurables.size)
+        val itemX = IntArray(measurables.size)
+        val itemY = IntArray(measurables.size)
+
+        for (i in measurables.indices) {
+            var shortestCol = 0
+            var minHeight = columnHeights[0]
+            for (c in 1 until safeColumns) {
+                if (columnHeights[c] < minHeight) {
+                    minHeight = columnHeights[c]
+                    shortestCol = c
+                }
+            }
+            val colWidth = colWidths[shortestCol]
+            val placeable = measurables[i].measure(
+                Constraints(
+                    minWidth = colWidth,
+                    maxWidth = colWidth,
+                    minHeight = 0,
+                    maxHeight = Constraints.Infinity
+                )
+            )
+            val y = if (columnHeights[shortestCol] == 0) {
+                0
+            } else {
+                columnHeights[shortestCol] + vSpacingPx
+            }
+            placeables.add(placeable)
+            itemX[i] = colX[shortestCol]
+            itemY[i] = y
+            columnHeights[shortestCol] = y + placeable.height
+        }
+
+        var maxColHeight = 0
+        for (h in columnHeights) {
+            if (h > maxColHeight) maxColHeight = h
+        }
+        val layoutHeight = maxColHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        layout(totalWidth, layoutHeight) {
+            for (i in placeables.indices) {
+                placeables[i].placeRelative(itemX[i], itemY[i])
             }
         }
     }

@@ -3,6 +3,13 @@
 All notable changes to **Kluddra** are documented in this file.
 Each tagged release (`vX.Y.Z`) automatically publishes a signed Android APK on GitHub Releases and a multi-arch (`amd64`/`arm64`) Docker server image on GHCR.
 
+## [1.1.14] — 2027-01-01
+
+### Android Pinned Notes Masonry Layout
+- **True height-balanced masonry in `PinnedNotesContainer` (`NotesOverviewScreen`):** Replaced the alternating `index % 2` left/right split with a custom `PinnedStaggeredGrid` Compose `Layout` that measures each pinned card's actual pixel height and always places the next card in the shortest column — matching `LazyVerticalStaggeredGrid` and eliminating awkward gaps when pinned cards have uneven heights.
+
+---
+
 ## [1.1.13] — 2026-12-29
 
 ### Android Scroll & Jank Audit Optimizations
